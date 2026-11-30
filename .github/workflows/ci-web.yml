@@ -29,4 +29,11 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run typecheck
       - run: pnpm exec vitest run --passWithNoTests
-      - run: pnpm run build
+      - name: Build
+        shell: bash
+        run: |
+          pnpm run build 2>&1 | tee build.log || {
+            # Put the real error on the public run page (full logs need a GitHub login).
+            echo "::error title=Build failed::$(grep -vE '^\s*$' build.log | tail -n 15 | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          }

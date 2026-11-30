@@ -13,6 +13,10 @@ pass() { echo "PASS: $1" | tee -a smoke/result.txt; }
 adb install -r gobert.apk | tee smoke/install.txt
 grep -q Success smoke/install.txt && pass "installs" || fail "does not install"
 
+# Emulators are slow: a frozen launcher can cover the app with "Pixel Launcher isn't
+# responding". Hide system dialogs; freezes of GoBert or its browser still fail below.
+adb shell settings put global hide_error_dialogs 1
+
 # Skip Chrome's first-run screens, which would otherwise cover the app on a fresh emulator.
 adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
 adb shell am set-debug-app --persistent com.android.chrome
@@ -43,6 +47,9 @@ grep -oE '(text|content-desc)="[^"]{2,80}"' smoke/ui.xml | sort -u | head -80 | 
 adb logcat -b crash -d -v brief > smoke/crash.txt
 adb logcat -d -v brief | grep -E "TWALauncher|OriginVerifier" | tail -30 > smoke/log.txt
 if grep -q "$PKG" smoke/crash.txt; then fail "the app crashed (see crash.txt)"; else pass "no crash"; fi
+
+adb logcat -d -v brief | grep -E "ANR in " > smoke/anr.txt
+if grep -qE "ANR in ($PKG|com\.android\.chrome)" smoke/anr.txt; then fail "GoBert or its browser froze (see anr.txt)"; else pass "no freeze"; fi
 
 # A Trusted Web Activity shows its content in a browser activity inside GoBert's own task.
 if grep "topResumedActivity" smoke/activity.txt | grep -qE "com\.android\.chrome|$PKG"; then
