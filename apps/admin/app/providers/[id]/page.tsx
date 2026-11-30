@@ -17,6 +17,7 @@ import {
   fcfa,
 } from "@/components/ui";
 import Link from "next/link";
+import { DemoBadge, VisibilityBadge, VisibilityButton, canToggle, isShown } from "@/components/Visibility";
 import { decide, documentUrl, getProviderDetail, type Decision, type Doc, type ProviderDetail } from "@/lib/admin-api";
 
 const DAYS = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
@@ -104,7 +105,9 @@ export default function ProviderDetailPage() {
     setReason("");
     setFlash(
       decision === "approve"
-        ? "Approuvé — les services sont maintenant visibles par les clients."
+        ? isShown(p)
+          ? "Approuvé — les services sont maintenant visibles par les clients."
+          : "Approuvé, mais ce profil est masqué : cliquez sur « Afficher » pour le rendre visible par les clients."
         : decision === "suspend"
           ? "Suspendu — masqué des clients."
           : "Décision enregistrée et envoyée au demandeur.",
@@ -134,6 +137,8 @@ export default function ProviderDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-extrabold">{p.display_name}</h1>
             <StatusBadge status={p.verification_status} />
+            <VisibilityBadge provider={p} />
+            {p.is_demo && <DemoBadge />}
             <span className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${p.kind === "rider" ? "bg-orange/15 text-[#B25E0B]" : "bg-forest/10 text-forest"}`}>{KIND_LABEL[p.kind]}</span>
           </div>
           <p className="mt-1 text-sm text-charcoal/55">
@@ -142,6 +147,18 @@ export default function ProviderDetailPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canToggle(p) && (
+            <VisibilityButton
+              providers={[p]}
+              show={!isShown(p)}
+              className="h-10 text-sm"
+              onDone={(text, ok) => {
+                setFlash(ok ? text : null);
+                setError(ok ? null : text);
+                void load();
+              }}
+            />
+          )}
           <Link href={`/providers/new?edit=${p.id}`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-forest px-3 text-sm font-semibold text-white hover:bg-charcoal">
             <Pencil className="w-4 h-4" /> Modifier
           </Link>
@@ -220,7 +237,7 @@ export default function ProviderDetailPage() {
               {missingDocs.length > 0 && <span className="rounded-lg bg-red-50 px-2 py-1 text-xs font-bold text-red-600">Manquants : {missingDocs.map((d) => DOC_LABEL[d]).join(", ")}</span>}
             </div>
             {documents.length === 0 ? (
-              <p className="text-sm text-charcoal/50">{seeded ? "Prestataire de démonstration — pas de documents." : "Aucun document fourni."}</p>
+              <p className="text-sm text-charcoal/50">{p.is_demo ? "Profil de démonstration — pas de documents." : "Aucun document fourni."}</p>
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {documents.map((d) => (

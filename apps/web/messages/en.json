@@ -672,7 +672,8 @@
     "appOnly": "Contact through the app only",
     "whatsappText": "Hello, I found you on GoBert.",
     "details": "Offers",
-    "signInToContact": "Sign in to contact"
+    "signInToContact": "Sign in to contact",
+    "emptyAll": "No verified providers yet. Please check back soon!"
   },
   "booking": {
     "reviewTitle": "Review your trip",

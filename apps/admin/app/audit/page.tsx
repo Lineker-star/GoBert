@@ -14,6 +14,8 @@ const ACTION_LABEL: Record<string, string> = {
   create: "Création (en attente)",
   create_approved: "Création validée",
   edit: "Modification",
+  show: "Profil affiché",
+  hide: "Profil masqué",
   submit: "Dossier envoyé",
   block: "Blocage de compte",
   unblock: "Déblocage de compte",

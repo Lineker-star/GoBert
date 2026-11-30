@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getProvider, toPublicProvider, updateProviderSettings } from "@/lib/mock-store";
+import { getProvider, isShown, toPublicProvider, updateProviderSettings } from "@/lib/mock-store";
 import { json, bad, body, type RouteCtx } from "@/lib/api-helpers";
 
 export async function GET(req: NextRequest, { params }: RouteCtx) {
@@ -8,7 +8,7 @@ export async function GET(req: NextRequest, { params }: RouteCtx) {
   if (!p) return bad("not found", 404);
   const owner = req.nextUrl.searchParams.get("user");
   if (owner && p.owner_user_id === owner) return json(p); // owners see their full record
-  if (p.verification_status !== "approved") return bad("not found", 404);
+  if (!isShown(p)) return bad("not found", 404);
   return json(toPublicProvider(p));
 }
 

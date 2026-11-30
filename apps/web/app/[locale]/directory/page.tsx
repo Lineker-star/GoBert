@@ -116,7 +116,7 @@ export default function DirectoryPage() {
           </div>
         ) : list.length === 0 ? (
           <Card>
-            <EmptyState icon={<Users className="w-6 h-6" />} title={t("directory.empty")} />
+            <EmptyState icon={<Users className="w-6 h-6" />} title={t(providers.length === 0 ? "directory.emptyAll" : "directory.empty")} />
           </Card>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -139,3 +139,9 @@ begin
     end if;
   end loop;
 end $$;
+
+-- These profiles are invented (fake ratings and phone numbers): flag them and keep them hidden.
+-- An admin can show them from the console (Vérifications → Profils de démonstration).
+update providers set is_demo = true, is_visible = false
+ where not is_demo and owner_user_id is null and claim_phone is null
+   and phone ~ '^\+2376990000(0[1-9]|[12][0-9]|30)$';

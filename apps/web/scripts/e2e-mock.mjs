@@ -231,6 +231,61 @@ for (const [kind, label, method] of [["rider", /Rider/, "sms"], ["business", /Pr
     await shot(page, "05-admin-review");
     check("admin opens an application", decided, new URL(page.url()).pathname);
   }
+  // Show / hide profiles from the console, checked against what customers really get
+  {
+    const customers = () => fetch(`${BASE}/api/mock/providers`).then((r) => r.json());
+    const isDemo = (p) => /^[01]0000000-/.test(p.id);
+    const said = (re) => page.locator('[role="status"]').filter({ hasText: re }).waitFor({ timeout: 15000 }).then(() => true, () => false);
+    const dialog = page.getByRole("dialog");
+    await page.goto(`${ADMIN}${ADMIN_PATH}/providers?status=approved`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Tout masquer" }).waitFor({ timeout: 20000 });
+    const before = await customers();
+    const demoId = before.find(isDemo)?.id;
+    check("demo profiles visible before the test", before.filter(isDemo).length > 0, `${before.filter(isDemo).length} demo, ${before.length} in total`);
+
+    await page.getByRole("button", { name: "Tout masquer" }).click();
+    check("admin: hide all demo profiles", await said(/profils? masqués?/));
+    const hidden = await customers();
+    check("hidden demo profiles are gone for customers", hidden.filter(isDemo).length === 0, `${hidden.length} left`);
+    check("real approved riders stay visible", hidden.some((p) => p.display_name === "Eric Mbah"), hidden.map((p) => p.display_name).join(", "));
+    check("a hidden profile cannot be opened by its link", (await fetch(`${BASE}/api/mock/providers/${demoId}`)).status === 404);
+    check("its offers are closed too", (await fetch(`${BASE}/api/mock/providers/${demoId}/offers`)).status === 404);
+    check("demo details are not sent to customers", !("is_demo" in hidden[0]) && !("is_visible" in hidden[0]));
+    await shot(page, "07-admin-demo-hidden");
+
+    await page.getByLabel("Visibilité").selectOption("hidden");
+    const row = page.locator("tbody tr").filter({ hasText: "Démo" }).first();
+    check("admin: filter on hidden profiles", (await row.count()) > 0);
+    await row.getByRole("button", { name: "Afficher" }).click();
+    check("admin: warning before showing a demo profile", await dialog.waitFor({ timeout: 5000 }).then(() => true, () => false));
+    await shot(page, "08-admin-demo-warning");
+    await dialog.getByRole("button", { name: "Annuler" }).click();
+    check("admin: cancelling changes nothing", (await customers()).filter(isDemo).length === 0);
+    await row.getByRole("button", { name: "Afficher" }).click();
+    await dialog.getByRole("button", { name: "Oui, afficher" }).click();
+    check("admin: show one profile", await said(/^1 profil affiché/));
+    check("only that profile is visible to customers", (await customers()).filter(isDemo).length === 1);
+
+    // Same switch on the profile's own page
+    const one = (await customers()).find(isDemo);
+    await page.goto(`${ADMIN}${ADMIN_PATH}/providers/${one.id}`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Masquer" }).click();
+    await page.getByRole("button", { name: "Afficher" }).waitFor({ timeout: 15000 }).catch(() => undefined);
+    check("admin: hide from the profile page", (await customers()).filter(isDemo).length === 0);
+
+    // A person with an account has no switch: suspend is used instead
+    const real = (await customers()).find((p) => p.display_name === "Eric Mbah");
+    await page.goto(`${ADMIN}${ADMIN_PATH}/providers/${real.id}`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Suspendre" }).waitFor({ timeout: 20000 });
+    check("admin: no hide button for people with an account", (await page.getByRole("button", { name: /^(Masquer|Afficher)$/ }).count()) === 0);
+
+    await page.goto(`${ADMIN}${ADMIN_PATH}/providers`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Tout afficher" }).click();
+    await dialog.getByRole("button", { name: "Oui, afficher" }).click();
+    check("admin: show all demo profiles", await said(/profils affichés/));
+    check("customers see them again, approved ones only", (await customers()).filter(isDemo).length === before.filter(isDemo).length);
+  }
+
   await page.goto(`${ADMIN}${ADMIN_PATH}/overview`, { waitUntil: "networkidle" });
   await page.waitForTimeout(2000);
   await shot(page, "06-admin-overview");

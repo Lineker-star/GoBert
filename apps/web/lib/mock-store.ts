@@ -94,6 +94,10 @@ export type MockProvider = {
   business: BusinessInfo | null;
   schedule: Schedule;
   photo: string | null;
+  /** Ownerless profiles only: false hides the profile from customers (missing = visible). */
+  is_visible?: boolean;
+  /** Invented sample profile. */
+  is_demo?: boolean;
 };
 
 /** What customers (and anonymous visitors) may see about a provider. */
@@ -394,6 +398,7 @@ function seedRiders(): MockProvider[] {
     const base = type === "moto" ? 300 : type === "taxi" ? 500 : type === "tricycle" ? 400 : 2000;
     return {
       id: `00000000-0000-0000-0000-${String(i).padStart(12, "0")}`,
+      is_demo: true,
       kind: "rider",
       owner_user_id: null,
       display_name: name,
@@ -449,6 +454,7 @@ function seedBusinesses(): MockProvider[] {
   ];
   return defs.map((d, i) => ({
     id: `10000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`,
+    is_demo: true,
     kind: "business",
     owner_user_id: null,
     display_name: d.name,
@@ -660,12 +666,32 @@ export function getProviderByUser(userId: string): MockProvider | undefined {
   return store.providers.find((p) => p.owner_user_id === userId);
 }
 
+/** Can customers see this provider? Same rule as provider_is_shown() in the database. */
+export function isShown(p: MockProvider | undefined): p is MockProvider {
+  return !!p && p.verification_status === "approved" && (p.is_visible !== false || !!p.owner_user_id);
+}
+
+/** Admin: show or hide profiles without an account. Returns how many changed. */
+export function setVisibility(ids: string[], visible: boolean): number {
+  let n = 0;
+  for (const p of store.providers) {
+    if (!ids.includes(p.id) || p.owner_user_id || (p.is_visible !== false) === visible) continue;
+    p.is_visible = visible;
+    store.audit.push({ id: uid(), provider_id: p.id, draft_id: null, decision: visible ? "show" : "hide", reason: null, at: now() });
+    n++;
+  }
+  if (n) save();
+  return n;
+}
+
 export function toPublicProvider(p: MockProvider): PublicProvider {
   const { phone, whatsapp } = p;
   const rest = { ...p } as Partial<MockProvider>;
   delete rest.owner_user_id;
   delete rest.review_note;
   delete rest.earnings_xaf;
+  delete rest.is_visible;
+  delete rest.is_demo;
   return {
     ...(rest as Omit<MockProvider, "owner_user_id" | "review_note" | "earnings_xaf">),
     // Phone numbers are only exposed when the provider opted into direct calls.
@@ -677,7 +703,7 @@ export function toPublicProvider(p: MockProvider): PublicProvider {
 /** Approved providers only — the only ones customers can ever see. */
 export function getPublicProviders(opts: { onlineOnly?: boolean; service?: ServiceKey; kind?: ProviderKind } = {}): PublicProvider[] {
   return store.providers
-    .filter((p) => p.verification_status === "approved")
+    .filter(isShown)
     .filter((p) => (opts.onlineOnly ? p.is_online : true))
     .filter((p) => (opts.service ? p.services.includes(opts.service) : true))
     .filter((p) => (opts.kind ? p.kind === opts.kind : true))
@@ -1320,7 +1346,7 @@ export function getAuditLog(): AuditEntry[] {
 // ---------------------------------------------------------------------------
 
 function isApproved(providerId: string) {
-  return getProvider(providerId)?.verification_status === "approved";
+  return isShown(getProvider(providerId));
 }
 
 /** Public rental catalogue: only available vehicles of approved businesses. */

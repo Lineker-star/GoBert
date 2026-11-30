@@ -87,3 +87,14 @@ No service-role key is used by either app.
   (they are also expired lazily whenever a trip is read).
 - Real Mobile Money collection (MTN MoMo / Orange Money) still requires an
   aggregator account; today the method is recorded and paid to the rider directly.
+
+## Showing and hiding profiles
+
+The 30 sample profiles from `supabase/seed.sql` (invented ratings and phone numbers) are hidden
+from customers. To show or hide them: admin console, **Vérifications**, panel **Profils de
+démonstration** (all at once), or the **Afficher / Masquer** button of each profile.
+
+- Only profiles without an account have this button. People with an account are suspended instead.
+- Showing a profile never approves it. Hiding keeps its approval.
+- Enforced by the database (`provider_is_shown`, `admin_set_visibility`, migration 0008), only for
+  an admin signed in with 2FA. Every change is in the audit log.

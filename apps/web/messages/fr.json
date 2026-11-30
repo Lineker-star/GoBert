@@ -672,7 +672,8 @@
     "appOnly": "Contact via l'app uniquement",
     "whatsappText": "Bonjour, je vous ai trouvé sur GoBert.",
     "details": "Offres",
-    "signInToContact": "Se connecter pour contacter"
+    "signInToContact": "Se connecter pour contacter",
+    "emptyAll": "Aucun prestataire vérifié pour le moment. Revenez bientôt !"
   },
   "booking": {
     "reviewTitle": "Vérifiez votre course",

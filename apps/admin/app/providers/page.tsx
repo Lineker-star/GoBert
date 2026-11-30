@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Building2, ChevronRight, Search } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
 import { Card, Initials, PageTitle, Pill, SERVICE_LABEL, StatusBadge, VEHICLE_LABEL, BUSINESS_LABEL, STATUS_LABEL, KIND_LABEL, dt } from "@/components/ui";
 import ExportButton from "@/components/ExportButton";
+import { DemoBadge, VisibilityBadge, VisibilityButton, canToggle, isShown } from "@/components/Visibility";
 import { getQueue, type Provider } from "@/lib/admin-api";
 
 const STATUSES = [
@@ -21,11 +22,21 @@ const KINDS = [
   { key: "business", label: "Prestataires" },
 ];
 
+const VISIBILITY = [
+  { key: "", label: "Toute visibilité" },
+  { key: "shown", label: "Visibles par les clients" },
+  { key: "hidden", label: "Masqués" },
+  { key: "demo", label: "Démonstration" },
+];
+
 export default function ProvidersPage() {
   const [status, setStatus] = useState("pending");
   const [kind, setKind] = useState("");
   const [query, setQuery] = useState("");
   const [list, setList] = useState<Provider[] | null>(null);
+  const [visibility, setVisibilityFilter] = useState("");
+  const [demo, setDemo] = useState<Provider[]>([]);
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -36,17 +47,41 @@ export default function ProvidersPage() {
     }
   }, []);
 
+  // Ignore answers to older filters that arrive late.
   useEffect(() => {
+    let current = true;
     setList(null);
-    getQueue(status || undefined, kind || undefined).then(setList);
+    getQueue(status || undefined, kind || undefined).then((l) => current && setList(l));
+    return () => {
+      current = false;
+    };
   }, [status, kind]);
+
+  // The demo panel always covers every demo profile, whatever the filters.
+  const loadDemo = useCallback(() => getQueue().then((all) => setDemo(all.filter((p) => p.is_demo && canToggle(p)))), []);
+  useEffect(() => {
+    void loadDemo();
+  }, [loadDemo]);
+
+  const onVisibility = (text: string, ok: boolean) => {
+    setMessage({ text, ok });
+    void loadDemo();
+    void getQueue(status || undefined, kind || undefined).then(setList);
+  };
+  const demoPublic = demo.filter((p) => isShown(p) && p.verification_status === "approved").length;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (list ?? []).filter(
+      (p) =>
+        visibility === "" ||
+        (visibility === "shown" && isShown(p) && p.verification_status === "approved") ||
+        (visibility === "hidden" && !isShown(p)) ||
+        (visibility === "demo" && p.is_demo),
+    ).filter(
       (p) => !q || (p.display_name ?? "").toLowerCase().includes(q) || (p.phone ?? "").includes(q) || (p.vehicle?.plate ?? "").toLowerCase().includes(q) || (p.business?.registration_number ?? "").toLowerCase().includes(q),
     );
-  }, [list, query]);
+  }, [list, query, visibility]);
 
   return (
     <AdminShell>
@@ -61,6 +96,8 @@ export default function ProvidersPage() {
               { label: "Nom", value: (p) => p.display_name },
               { label: "Type", value: (p) => KIND_LABEL[p.kind] ?? p.kind },
               { label: "Statut", value: (p) => STATUS_LABEL[p.verification_status] ?? p.verification_status },
+              { label: "Visible par les clients", value: (p) => (isShown(p) && p.verification_status === "approved" ? "oui" : "non") },
+              { label: "Démonstration", value: (p) => (p.is_demo ? "oui" : "non") },
               { label: "Téléphone", value: (p) => p.phone },
               { label: "Ville", value: (p) => p.city },
               { label: "Services", value: (p) => (p.services ?? []).join(", ") },
@@ -75,6 +112,29 @@ export default function ProvidersPage() {
           />
         }
       />
+
+      {message && (
+        <p role="status" className={`mb-4 rounded-xl px-4 py-3 text-sm font-semibold ${message.ok ? "bg-green/10 text-green" : "bg-red-50 text-red-600"}`}>
+          {message.text}
+        </p>
+      )}
+
+      {demo.length > 0 && (
+        <Card className="mb-5 flex flex-wrap items-center gap-3 p-4">
+          <div className="min-w-0 flex-1 basis-64">
+            <p className="flex items-center gap-2 font-bold">
+              Profils de démonstration <DemoBadge />
+            </p>
+            <p className="text-sm text-charcoal/60" data-testid="demo-count">
+              {demoPublic === 0
+                ? `${demo.length} profils fictifs, aucun visible par les clients.`
+                : `${demo.length} profils fictifs, dont ${demoPublic} visible${demoPublic > 1 ? "s" : ""} par les clients.`}
+            </p>
+          </div>
+          <VisibilityButton providers={demo} show label="Tout afficher" onDone={onVisibility} />
+          <VisibilityButton providers={demo} show={false} label="Tout masquer" onDone={onVisibility} />
+        </Card>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {KINDS.map((k) => (
@@ -94,7 +154,19 @@ export default function ProvidersPage() {
             {s.label}
           </button>
         ))}
-        <div className="relative ml-auto w-full sm:w-72">
+        <select
+          value={visibility}
+          onChange={(e) => setVisibilityFilter(e.target.value)}
+          aria-label="Visibilité"
+          className="h-10 rounded-xl border border-grey bg-white px-3 text-sm font-semibold sm:ml-auto"
+        >
+          {VISIBILITY.map((v) => (
+            <option key={v.key} value={v.key}>
+              {v.label}
+            </option>
+          ))}
+        </select>
+        <div className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-charcoal/40" />
           <input
             value={query}
@@ -116,13 +188,14 @@ export default function ProvidersPage() {
                 <th className="px-4 py-3 hidden lg:table-cell">Services</th>
                 <th className="px-4 py-3 hidden md:table-cell">Soumis le</th>
                 <th className="px-4 py-3">Statut</th>
+                <th className="px-4 py-3">Visibilité</th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
             <tbody>
               {list === null && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-charcoal/40">
+                  <td colSpan={8} className="px-4 py-8 text-center text-charcoal/40">
                     Chargement…
                   </td>
                 </tr>
@@ -139,7 +212,9 @@ export default function ProvidersPage() {
                         <Initials name={p.display_name} />
                       )}
                       <span>
-                        <span className="block font-semibold">{p.display_name}</span>
+                        <span className="flex items-center gap-2 font-semibold">
+                          {p.display_name} {p.is_demo && <DemoBadge />}
+                        </span>
                         <span className="block text-xs text-charcoal/50">
                           {p.phone} · {p.city}
                         </span>
@@ -159,6 +234,12 @@ export default function ProvidersPage() {
                   <td className="px-4 py-3">
                     <StatusBadge status={p.verification_status} />
                   </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-2">
+                      <VisibilityBadge provider={p} />
+                      {canToggle(p) && <VisibilityButton providers={[p]} show={!isShown(p)} onDone={onVisibility} />}
+                    </div>
+                  </td>
                   <td className="px-4 py-3 text-right">
                     <Link href={`/providers/${p.id}`} className="inline-flex items-center gap-1 font-semibold text-green">
                       Examiner <ChevronRight className="w-4 h-4" />
@@ -168,7 +249,7 @@ export default function ProvidersPage() {
               ))}
               {list !== null && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-charcoal/45">
+                  <td colSpan={8} className="px-4 py-10 text-center text-charcoal/45">
                     Aucun dossier pour ce filtre.
                   </td>
                 </tr>

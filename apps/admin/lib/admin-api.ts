@@ -36,6 +36,10 @@ export type Provider = {
   photo: string | null;
   managed_by_admin?: boolean;
   claim_phone?: string | null;
+  /** false = hidden from customers. Only profiles without an account can be hidden. */
+  is_visible?: boolean | null;
+  /** Invented sample profile (fake rating and phone number). */
+  is_demo?: boolean | null;
 };
 
 export type User = {
@@ -180,6 +184,12 @@ export async function createProvider(kind: Kind, data: Record<string, unknown>, 
 export async function updateProvider(id: string, data: Record<string, unknown>) {
   if (USE_MOCKS) return send(`/api/mock/admin/providers/${id}`, "PATCH", { data });
   return rpcResult("admin_update_provider", { p_id: id, p_data: data });
+}
+
+/** Show or hide profiles without an account. `data` is the number of profiles that changed. */
+export async function setVisibility(ids: string[], visible: boolean) {
+  if (USE_MOCKS) return send("/api/mock/admin/providers/visibility", "POST", { ids, visible });
+  return rpcResult("admin_set_visibility", { p_ids: ids, p_visible: visible });
 }
 
 export async function blockUser(userId: string, blocked: boolean, reason: string) {

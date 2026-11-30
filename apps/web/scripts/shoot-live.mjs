@@ -88,14 +88,18 @@ const browser = await chromium.launch();
   await page.waitForTimeout(4000);
   const cards = await page.locator('a[href*="/providers/"]').count();
   const telLinks = await page.locator('a[href^="tel:"]').count();
-  check("directory lists approved providers from Supabase", cards > 0, `${cards} providers`);
+  const expected = await page.evaluate(async ([url, key]) => (await (await fetch(url + "/rest/v1/rpc/list_public_providers", { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: "{}" })).json()).length, [process.env.SUPABASE_URL, process.env.SUPABASE_KEY]);
+  check("directory shows exactly the published providers", cards === expected, `page: ${cards} | database: ${expected}`);
+  if (expected === 0) check("empty directory says so", (await page.locator("text=Aucun prestataire vérifié pour le moment").count()) > 0);
   check("guests get no phone numbers", telLinks === 0, `${telLinks} tel: links`);
   await shot(page, "04-live-directory");
-  await page.locator('a[href*="/providers/"]').first().click();
-  await page.waitForURL(/providers\//);
-  await page.waitForTimeout(4000);
-  check("provider offers locked for guests", (await page.locator("text=Connectez-vous pour voir les offres").count()) > 0);
-  await shot(page, "05-live-provider-locked");
+  if (cards > 0) {
+    await page.locator('a[href*="/providers/"]').first().click();
+    await page.waitForURL(/providers\//);
+    await page.waitForTimeout(4000);
+    check("provider offers locked for guests", (await page.locator("text=Connectez-vous pour voir les offres").count()) > 0);
+    await shot(page, "05-live-provider-locked");
+  }
   await ctx.close();
 }
 

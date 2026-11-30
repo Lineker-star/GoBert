@@ -22,6 +22,8 @@ export const STATUS_LABEL: Record<string, string> = {
   active: "En cours",
   in_transit: "En route",
   delivered: "Livré",
+  show: "Affiché",
+  hide: "Masqué",
 };
 
 const TONE: Record<string, string> = {
