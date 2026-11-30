@@ -13,8 +13,8 @@ android {
         applicationId = "online.gobert.app" // permanent: changing it makes a different app
         minSdk = 24
         targetSdk = 36
-        versionCode = 1 // increase for every published build
-        versionName = "1.0.0"
+        versionCode = 2 // increase for every published build
+        versionName = "1.0.1"
 
         resValue("string", "launch_url", "https://$siteHost/fr?source=android")
         manifestPlaceholders["siteHost"] = siteHost

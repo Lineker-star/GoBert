@@ -1,12 +1,13 @@
-# Builds the Android app UNSIGNED. The signing key stays on the owner's PC:
-# the unsigned files are attached to a prerelease, then signed locally
+# Builds the Android app UNSIGNED and opens a copy (signed with a throwaway key) on an
+# emulator. Only builds that really open are released. The real signing key stays on the
+# owner's PC: the unsigned files are attached to a prerelease, then signed locally
 # (see docs/MOBILE_APP.md). Unsigned APKs cannot be installed on a phone.
 name: Android build (unsigned)
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["mobile/android/app/**", "mobile/android/*.kts", "mobile/android/gradle.properties", ".github/workflows/android-build.yml"]
+    paths: ["mobile/android/app/**", "mobile/android/*.kts", "mobile/android/gradle.properties", "mobile/android/smoke.sh", ".github/workflows/android-build.yml"]
 permissions:
   contents: write
 concurrency:
@@ -15,6 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mobile/android
@@ -32,6 +34,32 @@ jobs:
           cp app/build/outputs/apk/release/app-release-unsigned.apk out/gobert-unsigned.apk
           cp app/build/outputs/bundle/release/app-release.aab out/gobert-unsigned.aab
           cd out && sha256sum * | tee SHA256SUMS.txt && ls -la
+      - name: Sign a test copy with a throwaway key
+        working-directory: .
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -storepass throwaway -alias t \
+            -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI test"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass pass:throwaway \
+            --out gobert.apk mobile/android/out/gobert-unsigned.apk
+          mkdir -p smoke
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: The app must open on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash mobile/android/smoke.sh
+      - name: Show the evidence
+        if: always()
+        working-directory: .
+        run: tail -n +1 smoke/*.txt || true
       - name: Attach to prerelease
         env:
           GH_TOKEN: ${{ github.token }}
