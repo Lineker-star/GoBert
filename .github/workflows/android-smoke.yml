@@ -1,0 +1,47 @@
+# Downloads the PUBLIC APK from gobert.online exactly as a user would, installs it on an
+# Android emulator, opens it and records what happened (log + screenshots).
+name: Android smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/android-smoke.yml", "mobile/android/smoke.sh"]
+permissions:
+  contents: write
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the public APK
+        run: |
+          mkdir -p smoke
+          curl -fsSL -D smoke/headers.txt -o gobert.apk https://gobert.online/downloads/gobert.apk
+          grep -iE "^(HTTP|content-type|content-disposition|content-length)" smoke/headers.txt
+          sha256sum gobert.apk | tee smoke/sha256.txt
+          grep -q "$(cut -d' ' -f1 smoke/sha256.txt)" apps/web/lib/app-release.ts && echo "checksum matches the site" | tee -a smoke/sha256.txt
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs gobert.apk | grep -E "Verifies|v[23] scheme|SHA-256 digest" | tee smoke/signature.txt
+          "$BT/aapt2" dump badging gobert.apk | grep -E "^package|SdkVersion|application-label:|launchable" | tee smoke/badging.txt
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Install and open on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash mobile/android/smoke.sh
+      - name: Publish the result
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-smoke --yes --cleanup-tag || true
+          gh release create android-smoke smoke/* --prerelease --target "$GITHUB_SHA" \
+            --title "Android smoke test" --notes "Emulator run for $GITHUB_SHA"
