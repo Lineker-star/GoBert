@@ -5,7 +5,7 @@ website deployment updates every platform at once.
 
 | Platform | Shell | Status |
 |---|---|---|
-| Android (APK from gobert.online, or Play Store) | `mobile/android`: Trusted Web Activity, app id `online.gobert.app` | Version 1.0.0 published at `/downloads/gobert.apk` |
+| Android (APK from gobert.online, or Play Store) | `mobile/android`: Trusted Web Activity, app id `online.gobert.app` | Version 1.0.1 published at `/downloads/gobert.apk` |
 | iPhone / iPad | Add to Home Screen today; a Capacitor shell for the App Store | Not started |
 
 ## How the Android app works

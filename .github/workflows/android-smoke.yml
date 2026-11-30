@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
       - name: Download the public APK
         run: |
           mkdir -p smoke
@@ -43,7 +45,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: REQUIRE_VERIFIED=1 bash mobile/android/smoke.sh
+          script: DIAG=1 REQUIRE_VERIFIED=1 bash mobile/android/smoke.sh
       - name: Publish the result
         if: always()
         env:

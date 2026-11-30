@@ -28,8 +28,15 @@ adb shell am start -W -n $PKG/com.google.androidbrowserhelper.trusted.LauncherAc
 sleep 45
 adb exec-out screencap -p > smoke/01-launch.png
 adb shell dumpsys activity activities | grep -E "topResumedActivity|mFocusedApp" | tee smoke/activity.txt
-adb shell uiautomator dump /sdcard/ui.xml
-adb shell cat /sdcard/ui.xml > smoke/ui.xml
+# The page may still be loading, and uiautomator can fail while the screen is animating: retry.
+for i in 1 2 3 4 5 6; do
+  adb shell rm -f /sdcard/ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml
+  adb shell cat /sdcard/ui.xml > smoke/ui.xml
+  grep -qE "Où allez-vous|Where to" smoke/ui.xml && break
+  sleep 10
+done
+echo "screen read on attempt $i" | tee smoke/attempts.txt
 grep -oE '(text|content-desc)="[^"]{2,80}"' smoke/ui.xml | sort -u | head -80 | tee smoke/visible-text.txt
 
 # Android's dedicated crash buffer, never truncated.
@@ -55,6 +62,12 @@ if [ "$REQUIRE_VERIFIED" = "1" ]; then
   else
     pass "full screen, no address bar"
   fi
+fi
+
+# Map diagnostics (information only, never fails the test).
+if [ "$DIAG" = "1" ]; then
+  adb forward tcp:9222 localabstract:chrome_devtools_remote
+  timeout 90 node mobile/android/diag.mjs > smoke/diag.json 2> smoke/diag-errors.txt
 fi
 
 # Back, then reopening, must not crash either.
