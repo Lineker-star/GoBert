@@ -250,6 +250,7 @@ export default function AppShell({
             {title && <h1 className="text-lg font-bold text-charcoal truncate">{title}</h1>}
             <div className="ml-auto flex items-center gap-2">
               {actions}
+              <InstallAppButton variant="icon" className="lg:hidden" />
               <LanguageSwitcher className="lg:hidden" />
               {session && !isAnonymous && <NotificationBell />}
               {session && !isAnonymous ? (

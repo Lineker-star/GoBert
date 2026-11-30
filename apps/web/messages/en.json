@@ -870,7 +870,22 @@
     "ios2": "Choose “Add to Home Screen”, then “Add”.",
     "other1": "Open your browser menu (⋮ or ⋯).",
     "other2": "Choose “Install app” or “Add to Home screen”.",
-    "why": "The app is free, uses very little data and needs no app store."
+    "why": "The app is free, uses very little data and needs no app store.",
+    "ctaAndroid": "Download app",
+    "androidSubtitle": "Android app, {size} MB. Free.",
+    "androidTitle": "Install GoBert on Android",
+    "android1": "The download has started. Open {file} from the notification, or from your Downloads folder.",
+    "android2": "If Android asks, allow your browser to “install unknown apps”, then go back. This is normal for an app downloaded outside the Play Store.",
+    "android3": "Tap “Install”, then “Open”. GoBert now appears with your other apps.",
+    "androidAgain": "Download again ({size} MB)",
+    "androidBrowserHint": "Nothing downloading? If you are inside WhatsApp, Facebook or Instagram, open gobert.online in Chrome.",
+    "androidMeta": "Version {version} · Android {min} or newer. The app's content updates by itself.",
+    "androidNoFile": "Install without an APK file (web app)",
+    "iosNote": "iPhone and iPad can't install APK files. This puts the GoBert icon on your home screen and opens the app full screen.",
+    "desktopHeading": "On this computer",
+    "desktopPhoneHeading": "On your Android phone",
+    "desktopPhoneHint": "Open gobert.online on the phone and tap “Download app”, or download the file here and send it to the phone.",
+    "desktopApk": "Download the Android APK ({size} MB)"
   },
   "planner": {
     "myLocation": "My location",

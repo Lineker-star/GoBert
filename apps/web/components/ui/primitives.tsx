@@ -1,4 +1,5 @@
 "use client";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { forwardRef } from "react";
 import { Loader2, X } from "lucide-react";
@@ -377,7 +378,9 @@ export function Modal({
   closeLabel?: string;
 }) {
   if (!open) return null;
-  return (
+  // Rendered on <body>: inside a blurred or animated parent (header, banner), position: fixed
+  // would be relative to that parent and the dialog would be cut off.
+  return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-forest/40 backdrop-blur-[2px] p-0 sm:p-4 animate-fade-in"
       onClick={(e) => e.target === e.currentTarget && onClose()}
@@ -394,7 +397,8 @@ export function Modal({
         </div>
         <div className="px-5 pb-6">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

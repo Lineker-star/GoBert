@@ -870,7 +870,22 @@
     "ios2": "Choisissez « Sur l'écran d'accueil », puis « Ajouter ».",
     "other1": "Ouvrez le menu du navigateur (⋮ ou ⋯).",
     "other2": "Choisissez « Installer l'application » ou « Ajouter à l'écran d'accueil ».",
-    "why": "L'application est gratuite, consomme très peu de données et ne passe pas par un store."
+    "why": "L'application est gratuite, consomme très peu de données et ne passe pas par un store.",
+    "ctaAndroid": "Télécharger l'app",
+    "androidSubtitle": "Application Android, {size} Mo. Gratuite.",
+    "androidTitle": "Installer GoBert sur Android",
+    "android1": "Le téléchargement a démarré. Ouvrez {file} depuis la notification, ou depuis le dossier Téléchargements.",
+    "android2": "Si Android le demande, autorisez votre navigateur à « installer des applications inconnues », puis revenez en arrière. C'est normal pour une app téléchargée hors du Play Store.",
+    "android3": "Touchez « Installer », puis « Ouvrir ». GoBert apparaît parmi vos applications.",
+    "androidAgain": "Télécharger à nouveau ({size} Mo)",
+    "androidBrowserHint": "Rien ne se télécharge ? Si vous êtes dans WhatsApp, Facebook ou Instagram, ouvrez gobert.online dans Chrome.",
+    "androidMeta": "Version {version} · Android {min} ou plus récent. Le contenu de l'app se met à jour tout seul.",
+    "androidNoFile": "Installer sans fichier APK (application web)",
+    "iosNote": "L'iPhone et l'iPad n'acceptent pas les fichiers APK. Cet ajout place l'icône GoBert sur votre écran d'accueil et ouvre l'app en plein écran.",
+    "desktopHeading": "Sur cet ordinateur",
+    "desktopPhoneHeading": "Sur votre téléphone Android",
+    "desktopPhoneHint": "Ouvrez gobert.online sur le téléphone et touchez « Télécharger l'app », ou téléchargez le fichier ici et envoyez-le sur le téléphone.",
+    "desktopApk": "Télécharger l'APK Android ({size} Mo)"
   },
   "planner": {
     "myLocation": "Ma position",

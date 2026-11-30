@@ -1,5 +1,5 @@
 /* GoBert service worker: offline shell, runtime caching, background sync for queued bookings. */
-const CACHE = "gobert-v3";
+const CACHE = "gobert-v4";
 // Every entry must exist: cache.addAll() is atomic and one 404 aborts the whole precache.
 const SHELL = ["/offline.html", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/brand/logo-full.png", "/brand/logo-mark.png"];
 
@@ -54,6 +54,8 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (!isSameOrigin(url)) return;
+  // App downloads and Android's site verification always come straight from the network.
+  if (url.pathname.startsWith("/downloads/") || url.pathname.startsWith("/.well-known/")) return;
 
   // Navigation: network-first, fall back to the cached page or the offline page
   if (req.mode === "navigate") {

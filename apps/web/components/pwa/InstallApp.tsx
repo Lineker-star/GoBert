@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useTranslations } from "next-intl";
-import { Download, Share, SquarePlus, X } from "lucide-react";
-import { Button, Modal, cx } from "@/components/ui/primitives";
+import { useLocale, useTranslations } from "next-intl";
+import { Download, Monitor, Share, Smartphone, SquarePlus, X } from "lucide-react";
+import { Modal, cx } from "@/components/ui/primitives";
+import { ANDROID_APP } from "@/lib/app-release";
 
 type BIPEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
+type Platform = "android" | "ios" | "desktop";
 
 // The browser fires beforeinstallprompt once, early — keep it in a module-level store.
 let deferred: BIPEvent | null = null;
@@ -30,53 +32,87 @@ function subscribe(cb: () => void) {
   return () => listeners.delete(cb);
 }
 
+/** True inside the Android app, or when launched from a home-screen icon. */
 function isStandalone() {
-  if (typeof window === "undefined") return false;
   return window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
-function isIOS() {
-  if (typeof navigator === "undefined") return false;
-  return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function detectPlatform(): Platform {
+  const ua = navigator.userAgent;
+  if (/android/i.test(ua)) return "android";
+  if (/iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "ios";
+  return "desktop";
 }
 
 export function useInstallApp() {
   const canPrompt = useSyncExternalStore(subscribe, () => !!deferred, () => false);
   const done = useSyncExternalStore(subscribe, () => installed, () => false);
+  // null until mounted: the server can't know the device, and guessing would flash the wrong button.
+  const [platform, setPlatform] = useState<Platform | null>(null);
   const [standalone, setStandalone] = useState(false);
-  const [ios, setIos] = useState(false);
   useEffect(() => {
+    setPlatform(detectPlatform());
     setStandalone(isStandalone());
-    setIos(isIOS());
   }, []);
-  const available = !standalone && !done;
 
-  const install = async (): Promise<"prompted" | "manual"> => {
-    if (deferred) {
-      const e = deferred;
-      deferred = null;
-      emit();
-      await e.prompt();
-      await e.userChoice.catch(() => undefined);
-      return "prompted";
-    }
-    return "manual";
+  /** Browser-native install ("web app"). False when this browser offers no prompt. */
+  const promptInstall = async (): Promise<boolean> => {
+    if (!deferred) return false;
+    const e = deferred;
+    deferred = null; // an install prompt can only be used once
+    emit();
+    await e.prompt();
+    await e.userChoice.catch(() => undefined);
+    return true;
   };
 
-  return { available, canPrompt, ios, install };
+  return { available: platform !== null && !standalone && !done, platform, canPrompt, promptInstall };
 }
 
-/** "Install the app" button; falls back to step-by-step instructions (iPhone, or browsers without a prompt). */
-export function InstallAppButton({ variant = "sidebar", className }: { variant?: "sidebar" | "card" | "compact"; className?: string }) {
+function Step({ n, children }: { n: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green/10 font-bold text-green">{n}</span>
+      <span className="pt-1">{children}</span>
+    </li>
+  );
+}
+
+/**
+ * Install button.
+ *  - Android: a plain link to the .apk, so one tap starts the download; the installation
+ *    steps open alongside.
+ *  - iPhone/iPad: "Add to Home Screen" steps (iOS cannot install .apk files).
+ *  - Computer: the browser's own install prompt, or the steps plus the Android download.
+ */
+export function InstallAppButton({ variant = "sidebar", className }: { variant?: "sidebar" | "card" | "compact" | "icon"; className?: string }) {
   const t = useTranslations("install");
-  const { available, ios, install } = useInstallApp();
+  const locale = useLocale();
+  const { available, platform, canPrompt, promptInstall } = useInstallApp();
   const [help, setHelp] = useState(false);
-  if (!available) return null;
+  if (!available || !platform) return null;
+
+  const android = platform === "android";
+  const size = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(ANDROID_APP.bytes / 1_000_000);
+  const label = android ? t("ctaAndroid") : t("cta");
 
   const onClick = async () => {
-    const r = await install();
-    if (r === "manual") setHelp(true);
+    if (platform === "desktop" && (await promptInstall())) return;
+    setHelp(true);
   };
+  // Android follows the link (the download); the steps open at the same time.
+  const action = android ? { href: ANDROID_APP.url, download: ANDROID_APP.fileName, onClick: () => setHelp(true) } : null;
+
+  const trigger = (cls: string, content: React.ReactNode, aria?: string) =>
+    action ? (
+      <a {...action} className={cls} aria-label={aria}>
+        {content}
+      </a>
+    ) : (
+      <button type="button" onClick={onClick} className={cls} aria-label={aria}>
+        {content}
+      </button>
+    );
 
   return (
     <>
@@ -87,56 +123,94 @@ export function InstallAppButton({ variant = "sidebar", className }: { variant?:
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-bold text-white">{t("title")}</p>
-            <p className="text-xs text-white/70">{t("subtitle")}</p>
+            <p className="text-xs text-white/70">{android ? t("androidSubtitle", { size }) : t("subtitle")}</p>
           </div>
-          <Button size="sm" variant="accent" onClick={onClick}>
-            {t("cta")}
-          </Button>
+          {trigger("inline-flex h-10 shrink-0 items-center rounded-xl bg-orange px-3.5 text-sm font-bold text-white transition hover:brightness-95 active:scale-[0.98]", label)}
         </div>
       ) : variant === "compact" ? (
-        <button onClick={onClick} className={cx("inline-flex h-10 items-center gap-2 rounded-full bg-orange px-4 text-sm font-bold text-white shadow-md shadow-orange/25", className)}>
-          <Download className="w-4 h-4" /> {t("cta")}
-        </button>
+        trigger(
+          cx("inline-flex h-10 items-center gap-2 rounded-full bg-orange px-4 text-sm font-bold text-white shadow-md shadow-orange/25", className),
+          <>
+            <Download className="w-4 h-4" /> {label}
+          </>,
+        )
+      ) : variant === "icon" ? (
+        trigger(
+          cx("flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-orange text-white shadow-md shadow-orange/25 active:scale-95", className),
+          <Download className="w-5 h-5" />,
+          label,
+        )
       ) : (
-        <button
-          onClick={onClick}
-          className={cx("flex w-full items-center gap-3 rounded-2xl bg-orange/15 px-3 py-2.5 text-sm font-bold text-[#B25E0B] transition hover:bg-orange/25", className)}
-        >
-          <Download className="w-4 h-4" />
-          <span className="flex-1 text-left">{t("cta")}</span>
-        </button>
+        trigger(
+          cx("flex w-full items-center gap-3 rounded-2xl bg-orange/15 px-3 py-2.5 text-sm font-bold text-[#B25E0B] transition hover:bg-orange/25", className),
+          <>
+            <Download className="w-4 h-4" />
+            <span className="flex-1 text-left">{label}</span>
+          </>,
+        )
       )}
-      <Modal open={help} onClose={() => setHelp(false)} title={t("title")} closeLabel={t("close")}>
-        <ol className="space-y-4 text-sm">
-          {ios ? (
-            <>
-              <li className="flex gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green/10 text-green">
-                  <Share className="w-4 h-4" />
-                </span>
-                <span>{t("ios1")}</span>
-              </li>
-              <li className="flex gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green/10 text-green">
-                  <SquarePlus className="w-4 h-4" />
-                </span>
-                <span>{t("ios2")}</span>
-              </li>
-            </>
-          ) : (
-            <>
-              <li className="flex gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green/10 font-bold text-green">1</span>
-                <span>{t("other1")}</span>
-              </li>
-              <li className="flex gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green/10 font-bold text-green">2</span>
-                <span>{t("other2")}</span>
-              </li>
-            </>
-          )}
-        </ol>
-        <p className="mt-5 text-xs text-charcoal/55">{t("why")}</p>
+
+      <Modal open={help} onClose={() => setHelp(false)} title={android ? t("androidTitle") : t("title")} closeLabel={t("close")}>
+        {android ? (
+          <>
+            <ol className="space-y-4 text-sm">
+              <Step n={1}>{t("android1", { file: ANDROID_APP.fileName })}</Step>
+              <Step n={2}>{t("android2")}</Step>
+              <Step n={3}>{t("android3")}</Step>
+            </ol>
+            <a
+              href={ANDROID_APP.url}
+              download={ANDROID_APP.fileName}
+              className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-green/30 text-sm font-bold text-green hover:bg-green/5"
+            >
+              <Download className="w-4 h-4" /> {t("androidAgain", { size })}
+            </a>
+            <p className="mt-4 text-xs text-charcoal/55">{t("androidBrowserHint")}</p>
+            <p className="mt-2 text-xs text-charcoal/55">{t("androidMeta", { version: ANDROID_APP.version, min: ANDROID_APP.minAndroid })}</p>
+            {canPrompt && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setHelp(false);
+                  await promptInstall();
+                }}
+                className="mt-3 text-xs font-semibold text-green underline"
+              >
+                {t("androidNoFile")}
+              </button>
+            )}
+          </>
+        ) : platform === "ios" ? (
+          <>
+            <ol className="space-y-4 text-sm">
+              <Step n={<Share className="w-4 h-4" />}>{t("ios1")}</Step>
+              <Step n={<SquarePlus className="w-4 h-4" />}>{t("ios2")}</Step>
+            </ol>
+            <p className="mt-5 text-xs text-charcoal/55">{t("iosNote")}</p>
+          </>
+        ) : (
+          <>
+            <p className="flex items-center gap-2 text-sm font-bold">
+              <Monitor className="w-4 h-4 text-green" /> {t("desktopHeading")}
+            </p>
+            <ol className="mt-3 space-y-4 text-sm">
+              <Step n={1}>{t("other1")}</Step>
+              <Step n={2}>{t("other2")}</Step>
+            </ol>
+            <p className="mt-6 flex items-center gap-2 text-sm font-bold">
+              <Smartphone className="w-4 h-4 text-green" /> {t("desktopPhoneHeading")}
+            </p>
+            <p className="mt-2 text-sm text-charcoal/70">{t("desktopPhoneHint")}</p>
+            {/* Plain link: next/link would try to open the file as a page. */}
+            <a
+              href={ANDROID_APP.url}
+              download={ANDROID_APP.fileName}
+              className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-green/30 text-sm font-bold text-green hover:bg-green/5"
+            >
+              <Download className="w-4 h-4" /> {t("desktopApk", { size })}
+            </a>
+          </>
+        )}
       </Modal>
     </>
   );

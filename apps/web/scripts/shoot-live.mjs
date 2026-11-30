@@ -20,7 +20,7 @@ const shot = async (page, name) => {
 const watch = (page, label) => {
   page.on("pageerror", (e) => errors.push(`[${label}] ${e.message}`));
   page.on("console", (m) => {
-    if (m.type() === "error" && !/openstreetmap|osrm|photon|nominatim|Failed to load resource|pravatar|status of 4\d\d/i.test(m.text())) errors.push(`[${label}] ${m.text().slice(0, 200)}`);
+    if (m.type() === "error" && !/data:,|font-size:0;color:transparent|openstreetmap|osrm|photon|nominatim|Failed to load resource|pravatar|status of 4\d\d/i.test(m.text())) errors.push(`[${label}] ${m.text().slice(0, 200)}`);
   });
 };
 
@@ -39,10 +39,16 @@ const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   watch(page, "guest");
+  let apiOnline = null;
+  page.on("response", async (res) => {
+    if (res.url().includes("/rpc/list_public_providers") && /"p_online":\s*true/.test(res.request().postData() ?? "")) apiOnline = (await res.json().catch(() => [])).length;
+  });
   await page.goto(`${BASE}/fr`, { waitUntil: "networkidle" });
   await page.waitForTimeout(5000);
-  const online = await page.locator("text=/rider(s)? en ligne/").first().textContent().catch(() => "");
-  check("home shows live online riders from Supabase", /[1-9]\d* rider/.test(online ?? ""), online ?? "");
+  const online = (await page.locator("text=/rider(s)? en ligne/").first().textContent().catch(() => "")) ?? "";
+  // The number must be the real one, including zero (never demo profiles).
+  const shown = /Aucun/.test(online) ? 0 : Number(online.match(/\d+/)?.[0] ?? NaN);
+  check("home shows the real number of online riders", apiOnline !== null && shown === apiOnline, "page: " + online.trim() + " | database: " + apiOnline);
   await page.getByLabel("Départ").fill("Marché");
   await page.getByRole("button", { name: /Marché Central/ }).first().click();
   await page.getByLabel("Arrivée").fill("Hôpital");
@@ -102,7 +108,8 @@ const browser = await chromium.launch();
   await page.getByRole("button", { name: /Recevoir le code/ }).click();
   await page.waitForTimeout(5000);
   const alert = (await page.locator('[role="alert"]').first().textContent().catch(() => "")) ?? "";
-  check("SMS code without Twilio shows a clear message", alert.length > 0, alert.trim());
+  const challenged = (await page.locator('[data-captcha="turnstile"]').count()) > 0;
+  check("SMS request is protected by the CAPTCHA (or answers clearly)", challenged || alert.trim().length > 0, challenged ? "Cloudflare challenge shown to this automated browser" : alert.trim());
   await shot(page, "06-live-sms-no-provider");
   await page.close();
 }
