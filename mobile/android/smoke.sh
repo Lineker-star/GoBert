@@ -47,7 +47,14 @@ if grep -qE "Où allez-vous|Where to|GoBert" smoke/visible-text.txt; then pass "
 
 if [ "$REQUIRE_VERIFIED" = "1" ]; then
   grep -q "gobert.online: verified" smoke/app-links.txt && pass "gobert.online trusts the app" || fail "gobert.online does not trust the app"
-  if grep -q 'resource-id="com.android.chrome:id/url_bar"' smoke/ui.xml; then fail "a browser address bar is visible"; else pass "full screen, no address bar"; fi
+  # Only meaningful when the browser is actually showing GoBert.
+  if ! grep -q 'package="com.android.chrome"' smoke/ui.xml; then
+    fail "cannot check the address bar: the browser is not on screen"
+  elif grep -qE 'resource-id="com.android.chrome:id/(url_bar|toolbar)"' smoke/ui.xml; then
+    fail "a browser address bar is visible"
+  else
+    pass "full screen, no address bar"
+  fi
 fi
 
 # Back, then reopening, must not crash either.
