@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [".github/workflows/android-smoke.yml", "apps/web/lib/app-release.ts"]
+    paths: ["apps/web/lib/app-release.ts"]
 permissions:
   contents: write
 jobs:
@@ -49,6 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          find smoke -type f -size 0 -exec sh -c 'echo "(empty)" > "$0"' {} ;
           gh release delete android-smoke --yes --cleanup-tag || true
           gh release create android-smoke smoke/* --prerelease --target "$GITHUB_SHA" \
             --title "Android smoke test" --notes "Emulator run for $GITHUB_SHA"

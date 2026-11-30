@@ -63,6 +63,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tail -n +1 smoke/*.txt || true
+          # GitHub refuses empty files
+          find smoke -type f -size 0 -exec sh -c 'echo "(empty)" > "$0"' {} ;
           gh release delete android-build-evidence --yes --cleanup-tag || true
           gh release create android-build-evidence smoke/* --prerelease --target "$GITHUB_SHA" \
             --title "Android build: emulator evidence" --notes "Emulator run for $GITHUB_SHA (throwaway signature)"
