@@ -59,7 +59,13 @@ jobs:
       - name: Show the evidence
         if: always()
         working-directory: .
-        run: tail -n +1 smoke/*.txt || true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tail -n +1 smoke/*.txt || true
+          gh release delete android-build-evidence --yes --cleanup-tag || true
+          gh release create android-build-evidence smoke/* --prerelease --target "$GITHUB_SHA" \
+            --title "Android build: emulator evidence" --notes "Emulator run for $GITHUB_SHA (throwaway signature)"
       - name: Attach to prerelease
         env:
           GH_TOKEN: ${{ github.token }}
