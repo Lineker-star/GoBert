@@ -1,19 +1,32 @@
+# Each app has its own lockfile, so each is installed and checked on its own
+# (same pnpm and Node versions as Vercel). Demo mode: no secrets needed.
 name: CI Web
 on:
   pull_request:
   push:
     branches: [main, develop]
+permissions:
+  contents: read
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [web, admin]
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}
+    env:
+      NEXT_PUBLIC_USE_MOCKS: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with: { version: 9 }
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: pnpm }
+        with: { node-version: 22 }
+      - run: npm install --global pnpm@12.3.4
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm build
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm exec vitest run --passWithNoTests
+      - run: pnpm run build

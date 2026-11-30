@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "online.gobert.app",
+      "sha256_cert_fingerprints": [
+        "A1:5D:D7:C9:3C:BA:16:A1:A4:85:75:8E:8B:D8:5D:45:D4:D0:52:50:BD:86:27:60:79:5A:E7:1C:6C:4B:5D:5E"
+      ]
+    }
+  }
+]

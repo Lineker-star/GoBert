@@ -11,7 +11,7 @@
 - [x] Cloudflare Turnstile in both apps (site key in Vercel env). [ ] Final switch: Supabase → Attack Protection → CAPTCHA → Turnstile secret key.
 - [x] Custom SMTP (Brevo, noreply@gobert.online) and GoBert-branded auth emails.
 - [ ] Custom SMTP for email (built-in Supabase email is rate-limited and meant for testing).
-- [x] First admin account: `tanglineker@gmail.com` (role admin; 2FA is set up on first admin login).
+- [x] First admin account: the owner account (role admin; 2FA is set up on first admin login).
 - [x] `202611260005_admin_stats.sql` applied (fixed a date generate_series bug; checked: refused without 2FA, 14 days returned with 2FA).
 - [x] Deployed on Vercel: web <https://gobert-lyart.vercel.app>, admin on `gobert-ops.vercel.app` under the secret path (12/12 live checks).
 - [x] Supabase Site URL / redirect URLs point to https://gobert-lyart.vercel.app (config.toml matches the project: no differences).
