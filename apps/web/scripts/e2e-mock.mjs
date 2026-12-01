@@ -275,6 +275,28 @@ const lifecycle = {};
   await ctx3.close();
 }
 
+// 3d. The service worker shows push messages and wakes open screens
+{
+  const ctx = await browser.newContext({ permissions: ["notifications"] });
+  const page = await ctx.newPage();
+  watch(page, "push");
+  const cdp = await ctx.newCDPSession(page);
+  const reg = new Promise((ok) => cdp.on("ServiceWorker.workerRegistrationUpdated", (e) => e.registrations[0] && ok(e.registrations[0].registrationId)));
+  await cdp.send("ServiceWorker.enable");
+  await page.goto(`${BASE}/fr/directory`, { waitUntil: "networkidle" });
+  await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 20000 }).catch(() => undefined);
+  await page.evaluate(() => navigator.serviceWorker.addEventListener("message", (e) => (window.__push = e.data)));
+  const deliver = async (data) => cdp.send("ServiceWorker.deliverPushMessage", { origin: BASE, registrationId: await reg, data });
+  const shownPush = (title) =>
+    page.waitForFunction(async (x) => (await (await navigator.serviceWorker.ready).getNotifications()).some((n) => n.title === x), title, { timeout: 8000 }).then(() => true, () => false);
+  await deliver(JSON.stringify({ title: "Nouvelle course", body: "500 FCFA", url: "/fr/dashboard", tag: "trip-1", kind: "trip" }));
+  check("push message shown on the phone", await shownPush("Nouvelle course"));
+  check("open screens refresh at once", await page.waitForFunction(() => window.__push?.type === "gobert-push" && window.__push.kind === "trip", null, { timeout: 8000 }).then(() => true, () => false));
+  await deliver("not json");
+  check("an unreadable push message is harmless", await shownPush("GoBert"));
+  await ctx.close();
+}
+
 // 3c. Reviews: rate a finished rental and delivery; everyone sees them
 {
   const ctx = await phoneCtx();

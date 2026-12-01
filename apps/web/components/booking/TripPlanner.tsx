@@ -447,7 +447,7 @@ export default function TripPlanner() {
           {!ready && (
             <>
               <div className="flex flex-wrap gap-2">
-                {landmarksFor(elsewhere || !detected ? city : detected).slice(0, 6).map((p) => (
+                {landmarksFor(elsewhere || !detected ? city : detected).slice(0, 8).map((p) => (
                   <button
                     key={p.key}
                     onClick={() => (target === "pickup" ? setPickup : setDropoff)({ lat: p.lat, lng: p.lng, label: p.label })}

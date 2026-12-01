@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { useAccount } from "@/hooks/useAccount";
 import { useSavedPlaces } from "@/hooks/useSavedPlaces";
 import { updateProviderSettings } from "@/lib/api";
+import PushToggle from "@/components/pwa/PushToggle";
 import { CitySelect } from "@/components/city/CityPicker";
 import { formatDate, formatXAF } from "@/lib/format";
 
@@ -223,6 +224,8 @@ function ProfileContent() {
           <Toggle checked={provider.accepts_direct_calls} onChange={toggleCalls} label={t("onboard.fields.directCalls")} description={t("onboard.fields.directCallsHint")} />
         </Card>
       )}
+
+      <PushToggle />
 
       {/* Saved places (customers) */}
       {(profile.role === "customer" || profile.role === "admin") && (

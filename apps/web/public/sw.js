@@ -164,3 +164,44 @@ function openDB() {
     req.onerror = () => reject(req.error);
   });
 }
+
+// Push notifications (sent by the push-dispatch Edge Function)
+self.addEventListener("push", (event) => {
+  let d = {};
+  try {
+    d = event.data ? event.data.json() : {};
+  } catch {
+    // unreadable message: show a generic notification (browsers require one)
+  }
+  const trip = d.kind === "trip";
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(d.title || "GoBert", {
+        body: d.body || "",
+        tag: d.tag || "gobert",
+        icon: "/icon-192.png",
+        badge: "/icon-192.png",
+        renotify: true,
+        requireInteraction: trip,
+        vibrate: trip ? [300, 100, 300, 100, 300] : [200],
+        data: { url: d.url || "/fr/dashboard" },
+      }),
+      // Open screens refresh at once instead of waiting for their next check.
+      self.clients.matchAll({ type: "window" }).then((list) => list.forEach((c) => c.postMessage({ type: "gobert-push", kind: d.kind }))),
+    ]),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  // Only ever opens a page of this site.
+  const target = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin);
+  const url = target.origin === self.location.origin ? target.href : self.location.origin;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => new URL(c.url).pathname === target.pathname) || list[0];
+      if (!open) return self.clients.openWindow(url);
+      return open.focus().then((c) => (c && c.url !== url && "navigate" in c ? c.navigate(url).catch(() => undefined) : undefined));
+    }),
+  );
+});

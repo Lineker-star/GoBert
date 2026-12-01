@@ -1,4 +1,5 @@
 import type { LatLng } from "./cities";
+import { LANDMARK_ROWS } from "./landmarks-data";
 
 export type Landmark = LatLng & { key: string; label: string };
 
@@ -16,8 +17,13 @@ export const LANDMARKS: Record<string, Landmark[]> = {
   ],
 };
 
-/** Quick picks for a town; towns without a list offer their centre. */
+/** Quick picks for a town: its centre, then its well-known places when we have them. */
 export function landmarksFor(city: (LatLng & { name: string }) | null): Landmark[] {
   if (!city) return [];
-  return LANDMARKS[city.name] ?? [{ key: "centre", label: `${city.name} Centre`, lat: city.lat, lng: city.lng }];
+  return (
+    LANDMARKS[city.name] ?? [
+      { key: "centre", label: `${city.name} Centre`, lat: city.lat, lng: city.lng },
+      ...(LANDMARK_ROWS[city.name] ?? []).map(([label, lat, lng], i) => ({ key: `place-${i}`, label, lat, lng })),
+    ]
+  );
 }

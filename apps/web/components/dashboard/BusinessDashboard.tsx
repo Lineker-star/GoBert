@@ -20,6 +20,7 @@ import { Alert, Badge, Button, Card, EmptyState, Modal, PageLoader, STATUS_TONE,
 import { ServiceIcon, VEHICLE_ICON } from "@/components/ui/brand";
 import { MediaImage, PhotoUploader, Rating } from "@/components/ui/photos";
 import { ProviderReviews } from "@/components/reviews/Reviews";
+import PushToggle from "@/components/pwa/PushToggle";
 import { MediaEditor } from "./MediaEditor";
 import { VerificationPanel } from "./VerificationPanel";
 import { ExpressJobs } from "./RiderDashboard";
@@ -58,6 +59,7 @@ export default function BusinessDashboard() {
     <div className="space-y-6">
       <Heading name={provider.display_name} approved={approved} />
       {!approved && <VerificationPanel provider={provider} onEdit={canEdit ? () => (window.location.href = `/${locale}/onboard`) : undefined} />}
+      {approved && <PushToggle prompt />}
       <BusinessWorkspace provider={provider} fleet={account?.fleet ?? []} approved={approved} onChange={refresh} />
       {approved && (
         <div className="grid items-start gap-6 lg:grid-cols-2">

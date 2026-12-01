@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGeolocation, useWakeLock } from "@/hooks/useGeolocation";
 import { shouldSend } from "@/lib/geo-filter";
 import { ProviderReviews } from "@/components/reviews/Reviews";
+import PushToggle from "@/components/pwa/PushToggle";
 import { MediaEditor } from "./MediaEditor";
 import { useLocale, useTranslations } from "next-intl";
 import {
@@ -283,6 +284,8 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
           </p>
         )}
       </div>
+
+      <PushToggle prompt />
 
       {cancelled && !currentId && (
         <Alert

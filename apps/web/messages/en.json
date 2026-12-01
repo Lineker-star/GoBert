@@ -1046,5 +1046,14 @@
     "outsideArea": "GoBert only works in Cameroon. Choose a place in Cameroon.",
     "cityRequired": "Choose your main town.",
     "pendingRequest": "You already have pending requests. Wait, or cancel one."
+  },
+  "push": {
+    "title": "Notifications on this phone",
+    "hint": "Trips, rentals, parcels and reviews, even when GoBert is in the background.",
+    "riderHint": "Hear about requests even when GoBert is in the background.",
+    "enable": "Turn on notifications",
+    "denied": "Notifications are blocked. Allow them for GoBert in your phone or browser settings.",
+    "install": "On iPhone, first add GoBert to your home screen, then open it from its icon.",
+    "failed": "That did not work. Check your connection and try again."
   }
 }

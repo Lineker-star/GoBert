@@ -94,7 +94,14 @@ export function NotificationBell() {
   useEffect(() => {
     load();
     const id = setInterval(() => document.visibilityState === "visible" && load(), 25_000);
-    return () => clearInterval(id);
+    const onPush = (e: MessageEvent) => {
+      if (e.data?.type === "gobert-push" && e.data.kind === "notification") load();
+    };
+    navigator.serviceWorker?.addEventListener("message", onPush);
+    return () => {
+      clearInterval(id);
+      navigator.serviceWorker?.removeEventListener("message", onPush);
+    };
   }, [load]);
 
   useEffect(() => {

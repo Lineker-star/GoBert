@@ -160,6 +160,40 @@ Before real growth:
    `NEXT_PUBLIC_TILE_URL`, `NEXT_PUBLIC_PHOTON_URL`, `NEXT_PUBLIC_NOMINATIM_URL` and
    `NEXT_PUBLIC_OSRM_URL` variables in Vercel, then redeploy.
 2. **Plans.** Move Supabase and Vercel to paid plans, and watch database load and storage traffic.
-   Each online rider asks for new trips every 3 seconds: around a few hundred riders online at
-   once, replace this polling with push notifications.
-3. **Load test** with realistic traffic. This has not been done yet.
+   Riders who turn on push notifications ask for new trips every 5 seconds with the app open and
+   every 15 seconds in the background (3 seconds without push).
+3. **Load test** the whole service (network and many users at once) before a big launch.
+   Database only, 1 Dec 2026, one call at a time, with 5,000 riders and 20,000 trips inserted
+   and rolled back: town search 33 ms, all towns 95 ms, nearby riders 118 ms, towns list 69 ms,
+   a rider's request check 0.5 ms.
+
+## Push notifications
+
+Booking or notification → database trigger → `pg_net` → `push-dispatch` Edge Function → phone.
+
+- **In the app**: providers get a button on their dashboard; everyone has a switch in their
+  profile. Signing out turns it off on that phone. iPhones need GoBert on the home screen first.
+- **Trips** go to the 20 nearest eligible riders, with the same rules as in the app. A rider
+  chosen by the customer is told first; the others after 45 seconds, or as soon as they decline.
+- Riders still count as available only if the app contacted the server in the last 10 minutes,
+  so push does not keep a closed app online.
+- **Privacy**: messages are encrypted and contain no names, phone numbers or addresses.
+- **Security**: `push-dispatch` has no JWT check. It sends nothing without the token that the
+  database created in its Vault (`push_dispatch_secret`). Only the push services of Google,
+  Mozilla, Apple and Microsoft are accepted as destinations.
+- A push problem never blocks a booking.
+
+Set up on the live project. For a new project: apply migration 0011, deploy
+`push-dispatch` (`--no-verify-jwt`), set the `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` secrets,
+put the same public key in `apps/web/lib/push-key.ts`, and store the function's address with the
+command at the top of the migration. **Changing the keys later disconnects every phone.**
+
+To check: `select status_code, content, error_msg from net._http_response order by created desc limit 5;`
+(kept for about 6 hours).
+
+## SMS sign-in codes
+
+On 1 Dec 2026 `SEND_SMS_HOOK_SECRET` was missing from the Edge Function, so every SMS code
+failed. A new secret was set on both sides (Auth hook and function), and signed test requests are
+accepted. To change it, always update both sides together. The Android phone running SMS Gateway
+must be on, online and have SMS credit.

@@ -447,3 +447,7 @@ enabled = true
 # Auth "Send SMS" hook -> SMS Gateway for Android. Supabase signs its requests (Standard Webhooks), so no JWT.
 [functions.send-sms-hook]
 verify_jwt = false
+
+# Push notifications. Called by the database with a Vault token that the function verifies, so no JWT.
+[functions.push-dispatch]
+verify_jwt = false

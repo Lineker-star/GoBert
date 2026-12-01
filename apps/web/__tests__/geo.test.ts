@@ -5,6 +5,9 @@ import { BUILT_IN_CITIES, distanceM, findCity, inServiceArea, matchesCity, neare
 import { GeoFilter, bearing, shouldSend, type Fix } from "@/lib/geo-filter";
 import { dataUrlToBlob } from "@/lib/image-compress";
 import { mediaUrl } from "@/lib/media";
+import { landmarksFor } from "@/lib/constants";
+import { LANDMARK_ROWS } from "@/lib/landmarks-data";
+import { PUSH_PUBLIC_KEY } from "@/lib/push-key";
 
 describe("cities", () => {
   it("includes every requested town, all in Cameroon, without duplicates", () => {
@@ -28,6 +31,21 @@ describe("cities", () => {
     expect(at(3.977, 11.595)).toBe("Soa");
     expect(at(48.85, 2.35)).toBeNull(); // Paris
     expect(at(2.6, 15.0)).toBeNull(); // far from any town
+  });
+
+  it("every landmark really is in or next to its town", () => {
+    for (const [name, rows] of Object.entries(LANDMARK_ROWS)) {
+      const town = findCity(name)!;
+      expect(town, name).not.toBeNull();
+      for (const [label, lat, lng] of rows) expect(distanceM(town, { lat, lng }), `${name}: ${label}`).toBeLessThan(15_000);
+      expect(landmarksFor(town)).toHaveLength(rows.length + 1);
+    }
+    expect(landmarksFor(findCity("Kribi"))).toHaveLength(1); // no list: the centre only
+  });
+
+  it("has a valid public key for push notifications", () => {
+    const bytes = Buffer.from(PUSH_PUBLIC_KEY, "base64url");
+    expect([bytes.length, bytes[0]]).toEqual([65, 4]); // uncompressed P-256 point
   });
 
   it("finds towns with approximate spelling", () => {

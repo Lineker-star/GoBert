@@ -15,7 +15,7 @@ declare
   n int := 0;
   fails int := 0;
   rp uuid; r2p uuid; bp uuid; trip uuid; trip2 uuid; veh uuid; rent uuid; parcel uuid; code text; otp text;
-  j jsonb; k jsonb; ok boolean; cnt int; msg text; trip3 uuid; parcel2 uuid; rev uuid;
+  j jsonb; k jsonb; ok boolean; cnt int; msg text; trip3 uuid; parcel2 uuid; rev uuid; tok text;
   docs_r jsonb := '[{"type":"id_card","name":"a","size":1,"data_url":"","storage_path":"x/a.jpg"},{"type":"license","name":"b","size":1,"data_url":"","storage_path":"x/b.jpg"},{"type":"registration","name":"c","size":1,"data_url":"","storage_path":"x/c.jpg"}]';
   docs_b jsonb := '[{"type":"business_registration","name":"a","size":1,"data_url":"","storage_path":"x/a.jpg"},{"type":"manager_id","name":"b","size":1,"data_url":"","storage_path":"x/b.jpg"}]';
 begin
@@ -31,6 +31,7 @@ begin
   insert into storage.objects (bucket_id, name, owner)
   select 'public-media', u::text || '/' || f || '.jpg', u from unnest(array[r, b, c]) u, unnest(array['photo-1', 'photo-2', 'photo-3']) f;
 
+  select decrypted_secret into tok from vault.decrypted_secrets where name = 'push_dispatch_secret';
   execute 'set local role authenticated';
 
   -- helper: switch identity
@@ -133,6 +134,17 @@ begin
   n := n + 1; if (j ->> 'provider_id')::uuid is distinct from r2p then fails := fails + 1; out := out || ' FAIL:claim-by-phone'; end if;
   perform set_online(true, 4.5777, 13.6849);
 
+  -- ================================================================ push notifications
+  perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
+  begin perform save_push_subscription('https://evil.example/fcm.googleapis.com/aaaaaaaaaaaaaaaa', repeat('A', 87), repeat('B', 22)); fails := fails + 1; out := out || ' FAIL:push-any-host'; exception when others then n := n + 1; end;
+  begin perform save_push_subscription('https://fcm.googleapis.com.evil.example/aaaaaaaaaaaaaaa', repeat('A', 87), repeat('B', 22)); fails := fails + 1; out := out || ' FAIL:push-lookalike-host'; exception when others then n := n + 1; end;
+  n := n + 1; if not save_push_subscription('https://fcm.googleapis.com/fcm/send/e2e-rider-one', repeat('A', 87), repeat('B', 22)) then fails := fails + 1; out := out || ' FAIL:push-save'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', r2, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
+  perform save_push_subscription('https://fcm.googleapis.com/fcm/send/e2e-rider-two', repeat('A', 87), repeat('B', 22));
+  n := n + 1; if remove_push_subscription('https://fcm.googleapis.com/fcm/send/e2e-rider-one') then fails := fails + 1; out := out || ' FAIL:push-remove-other'; end if;
+  begin perform push_targets(tok, 'trip', gen_random_uuid()); fails := fails + 1; out := out || ' FAIL:push-targets-open'; exception when insufficient_privilege then n := n + 1; end;
+  begin execute 'select 1 from push_subscriptions'; fails := fails + 1; out := out || ' FAIL:push-table-open'; exception when insufficient_privilege then n := n + 1; end;
+
   -- ================================================================ guest books without an account
   perform set_config('request.jwt.claims', json_build_object('sub', g, 'role', 'authenticated', 'is_anonymous', true)::text, true);
   j := estimate_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto');
@@ -140,6 +152,12 @@ begin
   j := create_trip('moto', '{"lat":4.5776,"lng":13.6848,"label":"Centre"}', '{"lat":4.5895,"lng":13.6963,"label":"Mokolo"}', 'orange_money', null, '+237699123456', 'e2e', 2300);
   trip := (j ->> 'id')::uuid;
   n := n + 1; if j ->> 'status' <> 'requested' or j ->> 'payment_method' <> 'orange_money' then fails := fails + 1; out := out || ' FAIL:create-trip'; end if;
+  execute 'reset role';
+  k := push_targets(tok, 'trip', trip);
+  n := n + 1; if jsonb_array_length(k -> 'subs') <> 2 or k::text like '%699123456%' then fails := fails + 1; out := out || ' FAIL:push-trip-targets'; end if;
+  begin perform push_targets(repeat('0', 64), 'trip', trip); fails := fails + 1; out := out || ' FAIL:push-wrong-token'; exception when insufficient_privilege then n := n + 1; end;
+  begin perform push_targets(null, 'trip', trip); fails := fails + 1; out := out || ' FAIL:push-null-token'; exception when insufficient_privilege then n := n + 1; end;
+  execute 'set local role authenticated';
   n := n + 1; if not coalesce(((estimate_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto', 1) ->> 'distance_m')::int >= 1800), false) then fails := fails + 1; out := out || ' FAIL:fare-not-tamperable'; end if;
   n := n + 1; if not coalesce((j ->> 'city' = 'Bertoua'), false) then fails := fails + 1; out := out || ' FAIL:trip-city'; end if;
   begin perform create_trip('moto', '{"lat":48.85,"lng":2.35}', '{"lat":48.86,"lng":2.36}'); fails := fails + 1; out := out || ' FAIL:outside-area'; exception when others then n := n + 1; end;
@@ -159,6 +177,9 @@ begin
   j := incoming_requests();
   n := n + 1; if not exists (select 1 from jsonb_array_elements(j) e where (e ->> 'id')::uuid = trip and e ->> 'passenger_phone' like '%•••%') then fails := fails + 1; out := out || ' FAIL:incoming-masked'; end if;
   n := n + 1; if not accept_trip(trip) then fails := fails + 1; out := out || ' FAIL:accept'; end if;
+  execute 'reset role';
+  n := n + 1; if push_targets(tok, 'trip', trip) is not null then fails := fails + 1; out := out || ' FAIL:push-after-accept'; end if;
+  execute 'set local role authenticated';
   perform set_config('request.jwt.claims', json_build_object('sub', r2, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
   n := n + 1; if accept_trip(trip) then fails := fails + 1; out := out || ' FAIL:double-accept'; end if;
 
@@ -210,6 +231,10 @@ begin
   n := n + 1; if not coalesce((not exists (select 1 from jsonb_array_elements(incoming_requests()) e where (e ->> 'id')::uuid = trip2) and not accept_trip(trip2)), false) then fails := fails + 1; out := out || ' FAIL:direct-exclusive'; end if;
   perform set_config('request.jwt.claims', json_build_object('sub', r2, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
   n := n + 1; if not coalesce((exists (select 1 from jsonb_array_elements(incoming_requests()) e where (e ->> 'id')::uuid = trip2 and (e ->> 'direct')::boolean)), false) then fails := fails + 1; out := out || ' FAIL:direct-seen'; end if;
+  execute 'reset role';
+  k := push_targets(tok, 'trip', trip2);
+  n := n + 1; if jsonb_array_length(k -> 'subs') <> 1 or k -> 'subs' -> 0 ->> 'endpoint' not like '%rider-two' or not (k ->> 'reopens')::boolean then fails := fails + 1; out := out || ' FAIL:push-direct-only'; end if;
+  execute 'set local role authenticated';
   perform decline_trip(trip2);
   perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
   n := n + 1; if not coalesce((accept_trip(trip2)), false) then fails := fails + 1; out := out || ' FAIL:direct-opens-after-decline'; end if;
