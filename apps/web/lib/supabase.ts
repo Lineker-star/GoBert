@@ -30,6 +30,3 @@ export type SavedPlace = {
   address: string | null;
 };
 
-const BERTOUA = { lat: 4.5774, lng: 13.6846 };
-
-export { BERTOUA };

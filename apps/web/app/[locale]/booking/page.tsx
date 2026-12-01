@@ -3,26 +3,27 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Banknote, CircleCheck, MessageCircle, Phone, Share2, Smartphone, Star, X } from "lucide-react";
+import { ArrowLeft, Banknote, CircleCheck, MessageCircle, Phone, Share2, Smartphone, X } from "lucide-react";
 import MapContainer from "@/components/map/MapContainer";
 import { Alert, Avatar, Badge, Button, Card, Input, PageLoader, RouteLine, STATUS_TONE, Textarea, cx } from "@/components/ui/primitives";
 import { ServiceIcon } from "@/components/ui/brand";
+import { Gallery, Rating } from "@/components/ui/photos";
+import { RateCard } from "@/components/reviews/Reviews";
 import { useAuth } from "@/lib/auth";
 import { useBooking } from "@/hooks/useBooking";
 import {
   createBooking,
   estimateFare,
-  rateBooking,
   setBookingStatus,
   type Estimate,
   type LatLngLabel,
   type PaymentMethod,
 } from "@/lib/booking-api";
 import { RIDER_VEHICLES, type RiderVehicle } from "@/lib/domain";
-import { BERTOUA } from "@/lib/supabase";
+import { useCity } from "@/lib/city";
+import { useErrorText } from "@/lib/errors";
 import { formatKm, formatXAF, whatsappLink } from "@/lib/format";
 import { getRoute } from "@/lib/routing";
-import { ApiError } from "@/lib/api";
 
 const PAYMENTS: { key: PaymentMethod; icon: React.ElementType; tone: string }[] = [
   { key: "cash", icon: Banknote, tone: "bg-green/10 text-green" },
@@ -38,7 +39,10 @@ export default function BookingPage() {
   const { session, user, profile, isAnonymous, signInAnonymous, loading: authLoading } = useAuth();
 
   const [ready, setReady] = useState(false);
-  const [pickup, setPickup] = useState<LatLngLabel>({ ...BERTOUA, label: "Bertoua Centre" });
+  const { city } = useCity();
+  const errorText = useErrorText();
+  const [chosenPickup, setPickup] = useState<LatLngLabel | null>(null);
+  const pickup = useMemo<LatLngLabel>(() => chosenPickup ?? { lat: city.lat, lng: city.lng, label: `${city.name} Centre` }, [chosenPickup, city]);
   const [dropoff, setDropoff] = useState<LatLngLabel | null>(null);
   const [vehicle, setVehicle] = useState<RiderVehicle>("moto");
   const [estimates, setEstimates] = useState<Partial<Record<RiderVehicle, Estimate>>>({});
@@ -49,11 +53,7 @@ export default function BookingPage() {
   const [bookingId, setBookingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [stars, setStars] = useState(0);
-  const [comment, setComment] = useState("");
-  const [rated, setRated] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [route, setRoute] = useState<[number, number][] | null>(null);
 
   // Read params once: either resume (?id=) or a new trip (?lat&lng&label&plat&plng&plabel&vehicle).
@@ -66,7 +66,7 @@ export default function BookingPage() {
     if (Number.isFinite(lat) && Number.isFinite(lng)) setDropoff({ lat, lng, label: q.get("label") || t("booking.destination") });
     const plat = parseFloat(q.get("plat") ?? "");
     const plng = parseFloat(q.get("plng") ?? "");
-    if (Number.isFinite(plat) && Number.isFinite(plng)) setPickup({ lat: plat, lng: plng, label: q.get("plabel") || "Bertoua" });
+    if (Number.isFinite(plat) && Number.isFinite(plng)) setPickup({ lat: plat, lng: plng, label: q.get("plabel") || t("map.pinnedLocation") });
     const v = q.get("vehicle") as RiderVehicle | null;
     if (v && RIDER_VEHICLES.includes(v)) setVehicle(v);
     setReady(true);
@@ -118,11 +118,11 @@ export default function BookingPage() {
       setBookingId(b.id);
       router.replace(`/${locale}/booking?id=${b.id}`);
     } catch (e) {
-      setCreateError(e instanceof Error && e.message === "queued" ? t("booking.queued") : e instanceof Error && e.message === "captcha_failed" ? t("auth.errors.captcha_failed") : t("common.networkError"));
+      setCreateError(errorText(e));
     } finally {
       setCreating(false);
     }
-  }, [dropoff, user, session, signInAnonymous, profile, guestPhone, vehicle, pickup, payment, notes, router, locale, t]);
+  }, [dropoff, user, session, signInAnonymous, profile, guestPhone, vehicle, pickup, payment, notes, router, locale, errorText]);
 
   const cancel = async () => {
     if (!bookingId) return;
@@ -148,16 +148,6 @@ export default function BookingPage() {
     router.replace(`/${locale}/booking?${q.toString()}`);
   };
 
-  const submitRating = async () => {
-    if (!bookingId || !stars) return;
-    try {
-      const ok = await rateBooking(bookingId, stars, comment);
-      if (ok) setRated(true);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setNeedsSignIn(true);
-    }
-  };
-
   // Live rider position (polled with the booking) and the route they are driving.
   const riderLoc = booking?.provider && ["accepted", "arriving", "in_progress"].includes(booking.status) ? booking.provider.last_location : null;
   const markers = useMemo(() => {
@@ -168,7 +158,7 @@ export default function BookingPage() {
 
   const legFrom = booking?.status === "in_progress" ? booking.pickup : riderLoc ?? booking?.pickup ?? pickup;
   const legTo = booking && booking.status !== "in_progress" && riderLoc ? booking.pickup : booking?.dropoff ?? dropoff;
-  const legKey = legFrom && legTo ? `${legFrom.lat.toFixed(4)},${legFrom.lng.toFixed(4)},${legTo.lat.toFixed(4)},${legTo.lng.toFixed(4)}` : "";
+  const legKey = legFrom && legTo ? `${legFrom.lat.toFixed(3)},${legFrom.lng.toFixed(3)},${legTo.lat.toFixed(4)},${legTo.lng.toFixed(4)}` : "";
   useEffect(() => {
     if (!legFrom || !legTo) return;
     let alive = true;
@@ -213,7 +203,7 @@ export default function BookingPage() {
           pickup={{ lat: pickupPoint.lat, lng: pickupPoint.lng }}
           dropoff={booking?.dropoff ?? dropoff}
           route={route}
-          fitKey={`${booking?.status ?? "new"}-${legKey}`}
+          fitKey={`${booking?.status ?? "new"}-${riderLoc ? "rider" : ""}-${pickupPoint.lat.toFixed(4)}`}
           fitPoints={[pickupPoint, booking?.dropoff ?? dropoff, riderLoc].filter(Boolean) as { lat: number; lng: number }[]}
         />
         {back}
@@ -324,7 +314,9 @@ export default function BookingPage() {
               </span>
             </div>
             <h1 className="mt-6 text-xl font-extrabold">{t("booking.looking")}</h1>
-            <p className="mt-1 max-w-xs text-sm text-charcoal/55">{t("booking.lookingHint")}</p>
+            <p className="mt-1 max-w-xs text-sm text-charcoal/55">
+              {booking.requested_provider_name ? t("booking.lookingDirect", { name: booking.requested_provider_name }) : t("booking.lookingHint")}
+            </p>
             <Card className="mt-6 w-full p-4 text-left">
               <RouteLine from={booking.pickup.label} to={booking.dropoff.label} fromLabel={t("booking.pickup")} toLabel={t("booking.dropoff")} />
               <div className="mt-3 flex justify-between border-t border-grey pt-3 text-sm">
@@ -357,15 +349,17 @@ export default function BookingPage() {
                         {booking.provider.vehicle.brand} {booking.provider.vehicle.model} · {booking.provider.vehicle.color}
                       </p>
                     )}
-                    <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold text-orange">
-                      <Star className="w-3.5 h-3.5 fill-orange" /> {booking.provider.rating_avg.toFixed(1)}
-                      <span className="font-normal text-charcoal/45">({booking.provider.rating_count})</span>
-                    </p>
+                    <Rating avg={booking.provider.rating_avg} count={booking.provider.rating_count} />
                   </div>
                   {booking.provider.vehicle && (
                     <span className="rounded-lg border-2 border-charcoal bg-[#FFE36E] px-2 py-1 font-mono text-xs font-extrabold tracking-wider">{booking.provider.vehicle.plate}</span>
                   )}
                 </div>
+                {booking.provider.photos?.length > 0 && (
+                  <div className="mt-4">
+                    <Gallery photos={booking.provider.photos.slice(0, 3)} name={booking.provider.display_name} />
+                  </div>
+                )}
                 {booking.provider_phone && (
                   <div className="mt-4 grid grid-cols-2 gap-2">
                     <Button href={`tel:${booking.provider_phone}`} variant="soft">
@@ -421,36 +415,8 @@ export default function BookingPage() {
             <h1 className="mt-4 text-2xl font-extrabold">{t("booking.completed")}</h1>
             <p className="mt-1 text-sm text-charcoal/55">{t(`booking.paidWith.${booking.payment_method}`)}</p>
             <p className="mt-3 text-4xl font-extrabold text-green">{formatXAF(booking.fare_final_xaf ?? booking.fare_estimate_xaf, locale)}</p>
-            {!rated && !booking.rating && (isAnonymous || !profile || needsSignIn) ? (
-              <Card className="mt-6 w-full p-5">
-                <p className="font-bold">{t("booking.rate", { name: booking.provider?.display_name ?? "" })}</p>
-                <div className="my-3 flex justify-center gap-1 opacity-40" aria-hidden>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <Star key={n} className="w-8 h-8 text-grey" />
-                  ))}
-                </div>
-                <p className="text-sm text-charcoal/60">{t("booking.signInToRate")}</p>
-                <Button href={`/${locale}/auth?next=${encodeURIComponent(`/${locale}/booking?id=${booking.id}`)}`} block className="mt-3">
-                  {t("booking.signInToRateCta")}
-                </Button>
-              </Card>
-            ) : !rated && !booking.rating ? (
-              <Card className="mt-6 w-full p-5">
-                <p className="font-bold">{t("booking.rate", { name: booking.provider?.display_name ?? "" })}</p>
-                <div className="my-3 flex justify-center gap-1" role="radiogroup" aria-label={t("booking.rate", { name: "" })}>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button key={n} onClick={() => setStars(n)} aria-label={`${n}/5`} role="radio" aria-checked={stars === n} className="p-1">
-                      <Star className={cx("w-9 h-9 transition", n <= stars ? "fill-orange text-orange scale-110" : "text-grey")} />
-                    </button>
-                  ))}
-                </div>
-                <Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t("booking.comment")} className="min-h-[64px]" />
-                <Button block className="mt-3" onClick={submitRating} disabled={!stars}>
-                  {t("booking.submitRating")}
-                </Button>
-              </Card>
-            ) : (
-              <Alert tone="green">{t("booking.thanks")}</Alert>
+            {booking.provider && (
+              <RateCard kind="trip" id={booking.id} name={booking.provider.display_name} rating={booking.rating} next={`/booking?id=${booking.id}`} className="mt-6 w-full" />
             )}
             <div className="mt-6 grid w-full grid-cols-2 gap-2">
               <Button variant="outline" onClick={rebook}>

@@ -21,13 +21,19 @@ export const PRIMARY_SERVICE: Record<VehicleType, ServiceKey> = {
   car_rental: "rent",
 };
 
-export const BUSINESS_TYPES: BusinessType[] = ["delivery", "car_rental", "logistics", "other"];
-export const BUSINESS_SERVICES: ServiceKey[] = ["express", "rent", "cargo", "logistics", "ride"];
+export const ALL_SERVICES: ServiceKey[] = ["moto", "ride", "express", "cargo", "rent", "logistics", "travel", "moving"];
+/** Services booked as a trip; the others go through the provider's page, rentals or deliveries. */
+export const RIDE_SERVICES: ServiceKey[] = ["moto", "ride", "cargo"];
+
+export const BUSINESS_TYPES: BusinessType[] = ["delivery", "car_rental", "logistics", "travel_agency", "moving", "other"];
+export const BUSINESS_SERVICES: ServiceKey[] = ["express", "rent", "cargo", "logistics", "travel", "moving", "ride"];
 
 export const BUSINESS_PRIMARY: Record<BusinessType, ServiceKey> = {
   delivery: "express",
   car_rental: "rent",
   logistics: "logistics",
+  travel_agency: "travel",
+  moving: "moving",
   other: "cargo",
 };
 
@@ -39,7 +45,12 @@ export const DEFAULT_BASE_PRICE: Record<ServiceKey, number> = {
   cargo: 2000,
   rent: 15000,
   logistics: 5000,
+  travel: 3000,
+  moving: 15000,
 };
+
+/** How far a rider may be from the pickup, in metres (same as dispatch_radius() in the database). */
+export const DISPATCH_RADIUS: Record<string, number> = { moto: 8000, tricycle: 8000, taxi: 12000, truck: 25000 };
 
 export const RIDER_DOCS = [
   { type: "id_card", required: true },

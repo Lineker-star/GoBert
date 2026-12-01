@@ -1,15 +1,31 @@
 "use client";
+import { useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Field, Input, Select, Toggle } from "@/components/ui/primitives";
+import { PhotoUploader } from "@/components/ui/photos";
+import { useAuth } from "@/lib/auth";
 import type { FleetInput } from "@/lib/mock-store";
 
 export const EMPTY_FLEET: FleetInput = { type: "car", brand: "", model: "", plate: "", price_per_day_xaf: 15000, price_per_hour_xaf: 3000, deposit_xaf: 30000, with_driver: true, seats: 5 };
 
 export function FleetForm({ value, onChange }: { value: FleetInput; onChange: (v: FleetInput) => void }) {
   const t = useTranslations();
-  const set = <K extends keyof FleetInput>(k: K, v: FleetInput[K]) => onChange({ ...value, [k]: v });
+  const { profile } = useAuth();
+  // Always on the latest values: a photo may finish uploading while the user is typing.
+  const latest = useRef(value);
+  latest.current = value;
+  const set = <K extends keyof FleetInput>(k: K, v: FleetInput[K]) => {
+    latest.current = { ...latest.current, [k]: v };
+    onChange(latest.current);
+  };
   return (
     <div className="grid gap-3 sm:grid-cols-2">
+      {profile && (
+        <div className="sm:col-span-2">
+          <p className="mb-2 text-sm font-semibold">{t("photos.fleet")}</p>
+          <PhotoUploader userId={profile.id} kind="fleet" max={1} label={t("photos.add")} value={value.photo ? [value.photo] : []} onChange={(l) => set("photo", l[0] ?? null)} />
+        </div>
+      )}
       <Field label={t("fleet.type")}>
         <Select value={value.type} onChange={(e) => set("type", e.target.value as FleetInput["type"])}>
           {(["car", "van", "truck", "moto", "tricycle"] as const).map((ty) => (

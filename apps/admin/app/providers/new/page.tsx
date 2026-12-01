@@ -4,11 +4,12 @@ import { useRouter } from "next/navigation";
 import { Bike, Building2, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
 import { BUSINESS_LABEL, Card, PageTitle, SERVICE_LABEL, VEHICLE_LABEL, cx } from "@/components/ui";
+import { useCityNames } from "@/components/CityFilter";
 import { createProvider, getProviderDetail, updateProvider, type Kind } from "@/lib/admin-api";
 
 const RIDER_SERVICES: Record<string, string[]> = { moto: ["moto", "express"], taxi: ["ride", "express"], tricycle: ["ride", "express", "cargo"], truck: ["cargo"] };
-const BUSINESS_SERVICES = ["express", "rent", "cargo", "logistics", "ride"];
-const DEFAULT_PRICE: Record<string, number> = { moto: 300, ride: 500, express: 500, cargo: 2000, rent: 15000, logistics: 5000 };
+const BUSINESS_SERVICES = ["express", "rent", "cargo", "logistics", "travel", "moving", "ride"];
+const DEFAULT_PRICE: Record<string, number> = { moto: 300, ride: 500, express: 500, cargo: 2000, rent: 15000, logistics: 5000, travel: 3000, moving: 15000 };
 const DAYS = [
   [1, "Lun"],
   [2, "Mar"],
@@ -51,7 +52,7 @@ const EMPTY: Form = {
   full_name: "",
   phone: "+237",
   whatsapp: "",
-  city: "Bertoua",
+  city: "",
   bio: "",
   accepts_direct_calls: true,
   vehicle_type: "moto",
@@ -68,7 +69,7 @@ const EMPTY: Form = {
   tax_id: "",
   address: "",
   description: "",
-  services: [{ type: "moto", title_fr: "moto", title_en: "moto", base_price_xaf: 300, zones: ["Bertoua"] }],
+  services: [{ type: "moto", title_fr: "moto", title_en: "moto", base_price_xaf: 300, zones: [] }],
   schedule: { days: [1, 2, 3, 4, 5, 6], start: "06:00", end: "21:00", is_24h: false },
   fleet: [],
 };
@@ -86,6 +87,7 @@ function F({ label, children, wide }: { label: string; children: React.ReactNode
 
 export default function NewProviderPage() {
   const router = useRouter();
+  const cityNames = useCityNames();
   const [editId, setEditId] = useState<string | null>(null);
   const [kind, setKind] = useState<Kind>("rider");
   const [form, setForm] = useState<Form>(EMPTY);
@@ -129,7 +131,7 @@ export default function NewProviderPage() {
         tax_id: p.business?.tax_id ?? "",
         address: p.business?.address ?? "",
         description: p.business?.description ?? "",
-        services: (p.service_details.length ? p.service_details : p.services.map((s) => ({ type: s, base_price_xaf: DEFAULT_PRICE[s] ?? 500, zones: ["Bertoua"] }))).map((s) => ({
+        services: (p.service_details.length ? p.service_details : p.services.map((s) => ({ type: s, base_price_xaf: DEFAULT_PRICE[s] ?? 500, zones: [] }))).map((s) => ({
           type: s.type,
           title_fr: s.type,
           title_en: s.type,
@@ -158,12 +160,12 @@ export default function NewProviderPage() {
       "services",
       form.services.some((x) => x.type === s)
         ? form.services.filter((x) => x.type !== s)
-        : [...form.services, { type: s, title_fr: s, title_en: s, base_price_xaf: DEFAULT_PRICE[s] ?? 500, zones: ["Bertoua"] }],
+        : [...form.services, { type: s, title_fr: s, title_en: s, base_price_xaf: DEFAULT_PRICE[s] ?? 500, zones: [] }],
     );
 
   const switchKind = (k: Kind) => {
     setKind(k);
-    set("services", k === "rider" ? [{ type: "moto", title_fr: "moto", title_en: "moto", base_price_xaf: 300, zones: ["Bertoua"] }] : [{ type: "rent", title_fr: "rent", title_en: "rent", base_price_xaf: 15000, zones: ["Bertoua"] }]);
+    set("services", k === "rider" ? [{ type: "moto", title_fr: "moto", title_en: "moto", base_price_xaf: 300, zones: [] }] : [{ type: "rent", title_fr: "rent", title_en: "rent", base_price_xaf: 15000, zones: [] }]);
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -173,6 +175,7 @@ export default function NewProviderPage() {
     if (!/^\+\d{8,15}$/.test(phone)) return setError("Téléphone au format international requis (ex. +237699000000).");
     if (kind === "rider" && (!form.full_name.trim() || form.plate.trim().length < 4)) return setError("Nom du rider et immatriculation requis.");
     if (kind === "business" && (!form.business_name.trim() || !form.registration_number.trim())) return setError("Raison sociale et numéro RCCM requis.");
+    if (!form.city) return setError("Choisissez la ville principale.");
     if (form.services.length === 0) return setError("Choisissez au moins un service.");
     const data: Record<string, unknown> = {
       kind,
@@ -182,7 +185,7 @@ export default function NewProviderPage() {
       city: form.city,
       bio: form.bio,
       accepts_direct_calls: form.accepts_direct_calls,
-      services: form.services,
+      services: form.services.map((s) => ({ ...s, zones: s.zones.length ? s.zones : [form.city] })),
       schedule: form.schedule,
       ...(kind === "rider"
         ? {
@@ -228,7 +231,7 @@ export default function NewProviderPage() {
         subtitle={
           editId
             ? "Les modifications sont journalisées."
-            : "Pour un rider ou une entreprise inscrit(e) au bureau. Le propriétaire récupère ce profil en s'inscrivant avec le même numéro de téléphone."
+            : "Pour un rider ou une entreprise inscrit(e) au bureau. Vous ajouterez les photos à l'étape suivante. Le propriétaire récupère ce profil en s'inscrivant avec le même numéro de téléphone."
         }
       />
       <form onSubmit={submit} className="max-w-3xl space-y-5">
@@ -288,8 +291,18 @@ export default function NewProviderPage() {
             <F label="WhatsApp">
               <input className={input} value={form.whatsapp} onChange={(e) => set("whatsapp", e.target.value)} inputMode="tel" />
             </F>
-            <F label="Ville">
-              <input className={input} value={form.city} onChange={(e) => set("city", e.target.value)} />
+            <F label="Ville principale *">
+              <select className={input} value={form.city} onChange={(e) => set("city", e.target.value)}>
+                <option value="" disabled>
+                  Choisir…
+                </option>
+                {form.city && !cityNames.includes(form.city) && <option value={form.city}>{form.city}</option>}
+                {cityNames.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             </F>
             <F label="Présentation" wide>
               <textarea className={`${input} h-20 py-2`} value={kind === "rider" ? form.bio : form.description} onChange={(e) => set(kind === "rider" ? "bio" : "description", e.target.value)} />
@@ -312,7 +325,7 @@ export default function NewProviderPage() {
                   onChange={(e) => {
                     set("vehicle_type", e.target.value);
                     const first = RIDER_SERVICES[e.target.value][0];
-                    set("services", [{ type: first, title_fr: first, title_en: first, base_price_xaf: DEFAULT_PRICE[first], zones: ["Bertoua"] }]);
+                    set("services", [{ type: first, title_fr: first, title_en: first, base_price_xaf: DEFAULT_PRICE[first], zones: [] }]);
                   }}
                 >
                   {Object.keys(RIDER_SERVICES).map((v) => (

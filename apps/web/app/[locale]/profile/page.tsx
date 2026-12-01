@@ -11,7 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { useAccount } from "@/hooks/useAccount";
 import { useSavedPlaces } from "@/hooks/useSavedPlaces";
 import { updateProviderSettings } from "@/lib/api";
-import { CITIES } from "@/lib/constants";
+import { CitySelect } from "@/components/city/CityPicker";
 import { formatDate, formatXAF } from "@/lib/format";
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -37,7 +37,7 @@ function ProfileContent() {
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [city, setCity] = useState("Bertoua");
+  const [city, setCity] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -141,12 +141,8 @@ function ProfileContent() {
           <Field label={t("auth.email")} optional optionalLabel={t("common.optional")}>
             <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
           </Field>
-          <Field label={t("auth.city")}>
-            <Select value={city} onChange={(e) => setCity(e.target.value)}>
-              {CITIES.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </Select>
+          <Field label={t("city.field")}>
+            <CitySelect value={city} onChange={setCity} />
           </Field>
           <Field label={t("auth.phoneLabel")} hint={t("profile.phoneLocked")}>
             <Input value={profile.phone} disabled />

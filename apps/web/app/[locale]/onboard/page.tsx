@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { Camera, Check, ChevronLeft, ChevronRight, CircleCheck, FileText, Info, Plus, Trash2, Upload, X } from "lucide-react";
+import { Camera, Check, ChevronLeft, ChevronRight, CircleCheck, FileText, Info, Plus, Trash2, Upload } from "lucide-react";
 import AppShell, { RequireAuth } from "@/components/ui/AppShell";
-import { Alert, Badge, Button, Card, Field, Input, PageLoader, Select, Textarea, Toggle, cx } from "@/components/ui/primitives";
+import { Alert, Badge, Button, Card, Field, Input, PageLoader, Textarea, Toggle, cx } from "@/components/ui/primitives";
 import { ServiceIcon, VEHICLE_ICON } from "@/components/ui/brand";
 import { VerificationPanel } from "@/components/dashboard/VerificationPanel";
 import { FleetForm, EMPTY_FLEET } from "@/components/dashboard/FleetForm";
@@ -12,7 +12,9 @@ import { useAuth } from "@/lib/auth";
 import { ApiError, getAccount, saveRegistrationDraft, submitRegistration, uploadDocument, type Account } from "@/lib/api";
 import { compressImage, formatBytes } from "@/lib/image-compress";
 import { formatXAF } from "@/lib/format";
-import { CITIES } from "@/lib/constants";
+import { MAX_PHOTOS } from "@/lib/media";
+import { CitySelect } from "@/components/city/CityPicker";
+import { MediaImage, PhotoUploader } from "@/components/ui/photos";
 import {
   BUSINESS_DOCS,
   BUSINESS_SERVICES,
@@ -132,8 +134,11 @@ function Onboarding() {
     if (key === "about") {
       if (!data.full_name?.trim()) e.push("full_name");
       if (!data.phone?.trim()) e.push("phone");
+      if (!data.city) e.push("city");
+      if (!data.profile_photo) e.push("profile_photo");
     }
     if (key === "vehicle") {
+      if (!data.photos?.length) e.push("photos");
       if (!data.vehicle_type) e.push("vehicle_type");
       if (!data.brand?.trim()) e.push("brand");
       if (!data.model?.trim()) e.push("model");
@@ -146,6 +151,9 @@ function Onboarding() {
       if (!data.registration_number?.trim()) e.push("registration_number");
       if (!data.address?.trim()) e.push("address");
       if (!data.phone?.trim()) e.push("phone");
+      if (!data.city) e.push("city");
+      if (!data.profile_photo) e.push("profile_photo");
+      if (!data.photos?.length) e.push("photos");
     }
     if (key === "documents") {
       const req = (kind === "business" ? BUSINESS_DOCS : RIDER_DOCS).filter((d) => d.required);
@@ -197,6 +205,8 @@ function Onboarding() {
         const missing = (e.payload.missing as string[]) ?? [];
         setErrors(missing);
         setSubmitError(t("onboard.fixErrors"));
+      } else if (e instanceof ApiError && e.status === 429) {
+        setSubmitError(t("errors.rateLimited"));
       } else {
         setSubmitError(t("common.networkError"));
       }
@@ -322,10 +332,44 @@ type StepProps = {
   err: (k: string) => string | null;
 };
 
+/** Required photo of the rider, or the company's logo. */
+function ProfilePhotoField({ data, update, err, kind }: StepProps & { kind: "rider" | "business" }) {
+  const t = useTranslations();
+  const { profile } = useAuth();
+  return (
+    <Field label={t(kind === "business" ? "photos.logo" : "photos.profile")} hint={t(kind === "business" ? "photos.logoHint" : "photos.profileHint")} error={err("profile_photo")}>
+      <PhotoUploader
+        userId={profile!.id}
+        kind="profile"
+        round
+        max={1}
+        label={t("photos.add")}
+        invalid={!!err("profile_photo")}
+        value={data.profile_photo ? [data.profile_photo] : []}
+        onChange={(l) => update("profile_photo", l[0] ?? null)}
+      />
+    </Field>
+  );
+}
+
+/** Required photos of the vehicle, or of the company's vehicles, premises or service. */
+function GalleryField({ data, update, err, kind }: StepProps & { kind: "rider" | "business" }) {
+  const t = useTranslations();
+  const { profile } = useAuth();
+  return (
+    <Field label={t(kind === "business" ? "photos.service" : "photos.vehicle")} hint={t("photos.galleryHint", { max: MAX_PHOTOS })} error={err("photos")}>
+      <PhotoUploader userId={profile!.id} kind="gallery" label={t("photos.add")} invalid={!!err("photos")} value={data.photos ?? []} onChange={(l) => update("photos", l)} />
+    </Field>
+  );
+}
+
 function AboutStep({ data, update, err }: StepProps) {
   const t = useTranslations();
   return (
     <div className="grid gap-4 sm:grid-cols-2">
+      <div className="sm:col-span-2">
+        <ProfilePhotoField data={data} update={update} err={err} kind="rider" />
+      </div>
       <Field label={t("onboard.fields.full_name")} error={err("full_name")}>
         <Input value={data.full_name ?? ""} onChange={(e) => update("full_name", e.target.value)} autoComplete="name" />
       </Field>
@@ -335,12 +379,8 @@ function AboutStep({ data, update, err }: StepProps) {
       <Field label={t("onboard.fields.whatsapp")} optional optionalLabel={t("common.optional")}>
         <Input value={data.whatsapp ?? ""} onChange={(e) => update("whatsapp", e.target.value)} type="tel" placeholder="+237 6…" />
       </Field>
-      <Field label={t("onboard.fields.city")}>
-        <Select value={data.city ?? "Bertoua"} onChange={(e) => update("city", e.target.value)}>
-          {CITIES.map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </Select>
+      <Field label={t("city.field")} error={err("city")}>
+        <CitySelect value={data.city ?? ""} onChange={(c) => update("city", c)} invalid={!!err("city")} />
       </Field>
       <div className="sm:col-span-2">
         <Field label={t("onboard.fields.bio")} optional optionalLabel={t("common.optional")} hint={t("onboard.fields.bioHint")}>
@@ -363,6 +403,9 @@ function CompanyStep({ data, update, err }: StepProps) {
   const t = useTranslations();
   return (
     <div className="grid gap-4 sm:grid-cols-2">
+      <div className="sm:col-span-2">
+        <ProfilePhotoField data={data} update={update} err={err} kind="business" />
+      </div>
       <div className="sm:col-span-2">
         <Field label={t("onboard.fields.business_name")} error={err("business_name")}>
           <Input value={data.business_name ?? ""} onChange={(e) => update("business_name", e.target.value)} autoComplete="organization" />
@@ -400,16 +443,15 @@ function CompanyStep({ data, update, err }: StepProps) {
       <Field label={t("onboard.fields.whatsapp")} optional optionalLabel={t("common.optional")}>
         <Input value={data.whatsapp ?? ""} onChange={(e) => update("whatsapp", e.target.value)} type="tel" />
       </Field>
-      <Field label={t("onboard.fields.city")}>
-        <Select value={data.city ?? "Bertoua"} onChange={(e) => update("city", e.target.value)}>
-          {CITIES.map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </Select>
+      <Field label={t("city.field")} error={err("city")}>
+        <CitySelect value={data.city ?? ""} onChange={(c) => update("city", c)} invalid={!!err("city")} />
       </Field>
       <Field label={t("onboard.fields.address")} error={err("address")}>
         <Input value={data.address ?? ""} onChange={(e) => update("address", e.target.value)} placeholder={t("onboard.fields.addressPlaceholder")} />
       </Field>
+      <div className="sm:col-span-2">
+        <GalleryField data={data} update={update} err={err} kind="business" />
+      </div>
       <div className="sm:col-span-2">
         <Field label={t("onboard.fields.description")} optional optionalLabel={t("common.optional")}>
           <Textarea value={data.description ?? ""} onChange={(e) => update("description", e.target.value.slice(0, 400))} />
@@ -434,11 +476,7 @@ function VehicleStep({ data, update, err }: StepProps) {
     // keep only services that make sense for the new vehicle
     const allowed = RIDER_SERVICES[v];
     const kept = (data.services ?? []).filter((s) => allowed.includes(s.type));
-    update("services", kept.length ? kept : [makeService(allowed[0])]);
-  };
-  const onPhoto = async (file: File) => {
-    const c = await compressImage(file, 150 * 1024, 900);
-    update("vehicle_photo", c.dataUrl);
+    update("services", kept.length ? kept : [makeService(allowed[0], data.city)]);
   };
   return (
     <div className="space-y-5">
@@ -490,19 +528,7 @@ function VehicleStep({ data, update, err }: StepProps) {
           </Field>
         )}
       </div>
-      <Field label={t("onboard.fields.vehicle_photo")} optional optionalLabel={t("common.optional")}>
-        {data.vehicle_photo ? (
-          <div className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={data.vehicle_photo} alt="" className="h-20 w-28 rounded-xl object-cover" />
-            <Button variant="danger" size="sm" onClick={() => update("vehicle_photo", null)}>
-              <X className="w-4 h-4" /> {t("common.remove")}
-            </Button>
-          </div>
-        ) : (
-          <UploadBox label={t("onboard.upload")} onFile={onPhoto} icon={<Camera className="w-5 h-5" />} />
-        )}
-      </Field>
+      <GalleryField data={data} update={update} err={err} kind="rider" />
     </div>
   );
 }
@@ -600,8 +626,8 @@ function DocumentsStep({ kind, data, update, errors }: { kind: "rider" | "busine
   );
 }
 
-function makeService(type: ServiceKey): RegistrationService {
-  return { type, title_fr: type, title_en: type, base_price_xaf: DEFAULT_BASE_PRICE[type], zones: ["Bertoua"] };
+function makeService(type: ServiceKey, city?: string): RegistrationService {
+  return { type, title_fr: type, title_en: type, base_price_xaf: DEFAULT_BASE_PRICE[type], zones: city ? [city] : [] };
 }
 
 function ServicesStep({ kind, data, update, err }: StepProps & { kind: "rider" | "business" }) {
@@ -611,7 +637,7 @@ function ServicesStep({ kind, data, update, err }: StepProps & { kind: "rider" |
   const services = data.services ?? [];
   const toggle = (s: ServiceKey) => {
     const has = services.some((x) => x.type === s);
-    update("services", has ? services.filter((x) => x.type !== s) : [...services, makeService(s)]);
+    update("services", has ? services.filter((x) => x.type !== s) : [...services, makeService(s, data.city)]);
   };
   const patch = (s: ServiceKey, p: Partial<RegistrationService>) =>
     update(
@@ -680,9 +706,16 @@ function FleetStep({ data, update }: Omit<StepProps, "err">) {
             const Icon = VEHICLE_ICON[v.type] ?? VEHICLE_ICON.car;
             return (
               <li key={`${v.plate}-${i}`} className="flex items-center gap-3 rounded-2xl border border-grey p-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-green/10 text-green">
-                  <Icon className="w-5 h-5" />
-                </span>
+                <MediaImage
+                  path={v.photo}
+                  size="thumb"
+                  className="h-12 w-16 rounded-xl object-cover"
+                  fallback={
+                    <span className="flex h-12 w-16 items-center justify-center rounded-xl bg-green/10 text-green">
+                      <Icon className="w-5 h-5" />
+                    </span>
+                  }
+                />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold truncate">
                     {v.brand} {v.model} · {v.plate}
@@ -776,7 +809,15 @@ function ReviewStep({ kind, data, errors, onJump }: { kind: "rider" | "business"
           { step: "company", label: t("onboard.fields.registration_number"), value: data.registration_number ?? "—", bad: errors.includes("registration_number") },
           { step: "fleet", label: t("onboard.steps.fleet"), value: t("onboard.fleetCount", { count: data.fleet?.length ?? 0 }) },
         ];
+  const photoStep: StepKey = kind === "business" ? "company" : "about";
   rows.push(
+    { step: photoStep, label: t("city.field"), value: data.city || "—", bad: errors.includes("city") },
+    {
+      step: kind === "business" ? "company" : errors.includes("profile_photo") ? "about" : "vehicle",
+      label: t("photos.title"),
+      value: t("photos.summary", { count: (data.profile_photo ? 1 : 0) + (data.photos?.length ?? 0) }),
+      bad: errors.includes("profile_photo") || errors.includes("photos"),
+    },
     {
       step: "documents",
       label: t("onboard.steps.documents"),

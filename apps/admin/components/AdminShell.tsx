@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { Activity, Bot, LayoutDashboard, LogOut, Menu, ShieldCheck, Users, X, UserPlus, Banknote, ScrollText } from "lucide-react";
+import { Activity, Bot, LayoutDashboard, LogOut, Menu, ShieldCheck, Users, X, UserPlus, Banknote, ScrollText, MapPinned, Star } from "lucide-react";
 import { checkAdminSession, adminSignOut } from "@/lib/supabase";
-import { getQueue } from "@/lib/admin-api";
+import { getCounts } from "@/lib/admin-api";
 import { cx } from "./ui";
 
 const NAV = [
@@ -15,6 +15,8 @@ const NAV = [
   { href: "/providers/new", label: "Créer un prestataire", Icon: UserPlus },
   { href: "/users", label: "Utilisateurs", Icon: Users },
   { href: "/activity", label: "Activité", Icon: Activity },
+  { href: "/reviews", label: "Avis des clients", Icon: Star },
+  { href: "/cities", label: "Villes", Icon: MapPinned },
   { href: "/pricing", label: "Tarifs", Icon: Banknote },
   { href: "/audit", label: "Journal d'audit", Icon: ScrollText },
   { href: "/ai", label: "Assistant IA", Icon: Bot },
@@ -57,9 +59,12 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     if (!authed) return;
-    const load = () => getQueue("pending").then((l) => setPending(l.length));
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      void getCounts().then((c) => c && setPending(c.pending + c.media));
+    };
     load();
-    const id = setInterval(load, 20_000);
+    const id = setInterval(load, 30_000);
     return () => clearInterval(id);
   }, [authed]);
 

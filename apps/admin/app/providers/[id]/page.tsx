@@ -1,13 +1,12 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Ban, Building2, Check, FileText, Loader2, MessageCircle, Pencil, Phone, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, Ban, Check, FileText, Loader2, MessageCircle, Pencil, Phone, ShieldCheck, X } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
 import {
   BUSINESS_LABEL,
   Card,
   DOC_LABEL,
-  Initials,
   KIND_LABEL,
   SERVICE_LABEL,
   StatusBadge,
@@ -17,6 +16,7 @@ import {
   fcfa,
 } from "@/components/ui";
 import Link from "next/link";
+import { Photo, PhotosCard, ProviderAvatar } from "@/components/Photos";
 import { DemoBadge, VisibilityBadge, VisibilityButton, canToggle, isShown } from "@/components/Visibility";
 import { decide, documentUrl, getProviderDetail, type Decision, type Doc, type ProviderDetail } from "@/lib/admin-api";
 
@@ -32,12 +32,15 @@ const CHECKLIST: Record<string, string[]> = {
     "Le permis de conduire est valide pour ce type de véhicule",
     "La carte grise correspond à l'immatriculation déclarée",
     "Les tarifs et zones sont cohérents",
+    "La photo de profil montre bien la personne de la CNI",
+    "Les photos montrent le véhicule déclaré (type, plaque) et aucun document",
   ],
   business: [
     "Le RCCM est valide et correspond au nom de l'entreprise",
     "La CNI du gérant est lisible",
     "Les services déclarés correspondent à l'activité",
     "Les véhicules de location sont cohérents (prix, plaques)",
+    "Les photos montrent bien l'entreprise, ses véhicules ou son service",
   ],
 };
 const DECISION_STATUS: Record<string, string> = { approve: "approved", reject: "rejected", request_changes: "changes_requested", suspend: "suspended" };
@@ -123,16 +126,7 @@ export default function ProviderDetailPage() {
 
       {/* Header */}
       <Card className="p-5 flex flex-wrap items-center gap-4">
-        {p.kind === "business" ? (
-          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-forest text-white">
-            <Building2 className="w-7 h-7" />
-          </span>
-        ) : p.photo ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={p.photo} alt="" className="h-14 w-14 rounded-full object-cover" />
-        ) : (
-          <Initials name={p.display_name} size={56} />
-        )}
+        <ProviderAvatar provider={p} size={56} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-extrabold">{p.display_name}</h1>
@@ -214,6 +208,16 @@ export default function ProviderDetailPage() {
             </dl>
           </Card>
 
+          <PhotosCard
+            provider={p}
+            onOpen={(src, label) => setPreview({ src, label })}
+            onDone={(text, ok) => {
+              setFlash(ok ? text : null);
+              setError(ok ? null : text);
+              if (ok) void load();
+            }}
+          />
+
           {/* Services */}
           <Card className="p-5">
             <h2 className="mb-3 font-bold">Services & tarifs</h2>
@@ -255,8 +259,9 @@ export default function ProviderDetailPage() {
               ) : (
                 <ul className="divide-y divide-grey/70 text-sm">
                   {fleet.map((v) => (
-                    <li key={v.id} className="flex items-center justify-between py-2">
-                      <span>
+                    <li key={v.id} className="flex items-center justify-between gap-3 py-2">
+                      <Photo path={v.photo ?? v.photo_url} className="h-12 w-16 rounded-lg object-cover" alt={`${v.brand} ${v.model}`} />
+                      <span className="flex-1">
                         <span className="font-semibold">
                           {v.brand} {v.model}
                         </span>{" "}

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getParcelsForProvider, getParcelsForSender, createParcel, type ParcelSize } from "@/lib/mock-store";
+import { inServiceArea } from "@/lib/cities";
 import { json, bad, body } from "@/lib/api-helpers";
 
 const SIZES: ParcelSize[] = ["small", "medium", "large"];
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest) {
     if (!String(b[k] ?? "").trim()) return bad(`missing ${k}`);
   }
   if (!b.pickup?.label || !b.dropoff?.label) return bad("missing pickup/dropoff");
+  if (!inServiceArea(b.pickup) || !inServiceArea(b.dropoff)) return bad("outside_area", 422);
   return json(
     createParcel({
       sender_user_id: b.sender_user_id ?? null,

@@ -1,3 +1,6 @@
+import { SERVICE_BOX, distanceM, inServiceArea } from "./cities";
+import { NOMINATIM_URL, PHOTON_URL } from "./map-services";
+
 const CACHE_KEY = "gobert:geocode";
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -72,80 +75,80 @@ export type Place = {
   source?: "photon" | "nominatim";
 };
 
-const USER_AGENT = "GoBert/1.0 (passenger app; contact: ops@gobert.cm)";
-
-async function fetchJson(url: string): Promise<any> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": USER_AGENT, "Accept-Language": "fr,en" },
-  });
-  if (!res.ok) throw new Error(`geocode ${res.status}`);
-  return res.json();
+async function fetchJson(url: string, signal?: AbortSignal): Promise<any> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 7000);
+  const abort = () => ctrl.abort();
+  signal?.addEventListener("abort", abort);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, headers: { "Accept-Language": "fr,en" } });
+    if (!res.ok) throw new Error(`geocode ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
 }
 
-export async function reverseGeocode(
-  lat: number,
-  lng: number,
-  lang = "fr",
-): Promise<string | null> {
+export async function reverseGeocode(lat: number, lng: number, lang = "fr"): Promise<string | null> {
   const cached = getCachedLabel(lat, lng);
   if (cached) return cached;
-
   try {
-    const data = await fetchJson(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&accept-language=${lang}`,
-    );
+    const data = await fetchJson(`${NOMINATIM_URL}/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&accept-language=${lang}`);
     const label = data?.display_name || data?.address?.city || data?.address?.town || null;
-    if (label) {
-      setCachedLabel(lat, lng, label);
-    }
+    if (label) setCachedLabel(lat, lng, label);
     return label;
   } catch {
     return null;
   }
 }
 
-export async function searchPlaces(
-  q: string,
-  near: { lat: number; lng: number },
-  lang = "fr",
-): Promise<Place[]> {
+const [WEST, SOUTH, EAST, NORTH] = SERVICE_BOX;
+
+/** Places in Cameroon matching the text, the ones closest to `near` first. */
+export async function searchPlaces(q: string, near: { lat: number; lng: number }, lang = "fr", signal?: AbortSignal): Promise<Place[]> {
   if (!q.trim()) return [];
+  // Same name in several towns (there is a "Mokolo" in most of them): nearest first.
+  const ranked = (list: Place[]) =>
+    list
+      .filter(inServiceArea)
+      .map((p, i) => ({ p, score: i * 4000 + Math.min(distanceM(p, near), 60_000) }))
+      .sort((a, b) => a.score - b.score)
+      .map((x) => x.p);
 
   // Primary: Photon (location-biased, built for search)
   try {
-    const data = await fetchJson(
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${near.lat}&lon=${near.lng}&limit=8&lang=${lang}`,
-    );
-    const places: Place[] = (data?.features ?? []).map((f: any) => {
-      const p = f.properties ?? {};
-      const coords = f.geometry?.coordinates ?? [0, 0];
-      const label = p.name || p.city || p.state || q;
-      const address = [p.street, p.city, p.country].filter(Boolean).join(", ");
-      return {
-        lat: coords[1],
-        lng: coords[0],
-        label,
-        address: address || undefined,
-        source: "photon",
-      };
-    });
-    if (places.length) return places;
+    const params = new URLSearchParams({ q, lat: String(near.lat), lon: String(near.lng), limit: "10", bbox: SERVICE_BOX.join(",") });
+    if (lang === "fr" || lang === "en") params.set("lang", lang);
+    const data = await fetchJson(`${PHOTON_URL}/api/?${params}`, signal);
+    const places: Place[] = (data?.features ?? [])
+      .filter((f: any) => !f.properties?.countrycode || f.properties.countrycode === "CM")
+      .map((f: any) => {
+        const p = f.properties ?? {};
+        const coords = f.geometry?.coordinates ?? [0, 0];
+        const address = [p.street, p.district, p.city ?? p.county, p.state].filter((x, i, all) => x && x !== p.name && all.indexOf(x) === i).join(", ");
+        return { lat: coords[1], lng: coords[0], label: p.name || p.street || p.city || q, address: address || undefined, source: "photon" as const };
+      });
+    const list = ranked(places);
+    if (list.length) return list.slice(0, 8);
   } catch {
+    if (signal?.aborted) return [];
     // fall through to Nominatim
   }
 
-  // Fallback: Nominatim search bounded near Bertoua
+  // Fallback: Nominatim, anywhere in Cameroon
   try {
-    const data = await fetchJson(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&viewbox=${near.lng - 0.2},${near.lat + 0.2},${near.lng + 0.2},${near.lat - 0.2}&bounded=1&accept-language=${lang}&limit=8`,
+    const params = new URLSearchParams({ format: "jsonv2", q, countrycodes: "cm", viewbox: [WEST, NORTH, EAST, SOUTH].join(","), bounded: "1", "accept-language": lang, limit: "8" });
+    const data = await fetchJson(`${NOMINATIM_URL}/search?${params}`, signal);
+    return ranked(
+      (data ?? []).map((d: any) => ({
+        lat: parseFloat(d.lat),
+        lng: parseFloat(d.lon),
+        label: String(d.display_name || q).split(",").slice(0, 2).join(",").trim(),
+        address: d.display_name,
+        source: "nominatim" as const,
+      })),
     );
-    return (data ?? []).map((d: any) => ({
-      lat: parseFloat(d.lat),
-      lng: parseFloat(d.lon),
-      label: d.display_name || q,
-      address: d.display_name,
-      source: "nominatim",
-    }));
   } catch {
     return [];
   }

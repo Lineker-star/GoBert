@@ -3,9 +3,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowRight, CalendarDays, ChevronRight, MapPin, Package, Search, Sparkles, Users } from "lucide-react";
+import { ArrowRight, CalendarDays, ChevronRight, Package, Search, Sparkles, Users } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { getCustomerRentals, getPassengerBookings, getPublicProviders, getSenderParcels } from "@/lib/api";
+import { getCustomerRentals, getNearbyRiders, getPassengerBookings, getPendingReviews, getSenderParcels } from "@/lib/api";
+import { useCity } from "@/lib/city";
+import { CityButton } from "@/components/city/CityPicker";
+import { RateCard } from "@/components/reviews/Reviews";
 import { usePolling } from "@/hooks/useAccount";
 import { formatDate, formatXAF } from "@/lib/format";
 import { Alert, Badge, Button, Card, EmptyState, STATUS_TONE, SectionTitle, cx } from "@/components/ui/primitives";
@@ -18,6 +21,8 @@ const TILES = [
   { key: "cargo", href: "/map?vehicle=truck", tone: "bg-green text-white" },
   { key: "rent", href: "/rent", tone: "bg-forest text-white" },
   { key: "logistics", href: "/directory?service=logistics", tone: "bg-green text-white" },
+  { key: "travel", href: "/directory?service=travel", tone: "bg-orange text-white" },
+  { key: "moving", href: "/directory?service=moving", tone: "bg-forest text-white" },
 ] as const;
 
 const ACTIVE = ["requested", "accepted", "arriving", "in_progress"];
@@ -32,12 +37,15 @@ export default function CustomerDashboard() {
   const loadBookings = useCallback(() => (uid ? getPassengerBookings(uid) : Promise.resolve([])), [uid]);
   const loadRentals = useCallback(() => (uid ? getCustomerRentals(uid) : Promise.resolve([])), [uid]);
   const loadParcels = useCallback(() => (uid ? getSenderParcels(uid) : Promise.resolve([])), [uid]);
-  const loadOnline = useCallback(() => getPublicProviders({ online: true }), []);
+  const { city, chooseCity } = useCity();
+  const loadOnline = useCallback(() => getNearbyRiders({ lat: city.lat, lng: city.lng }, 20_000), [city.lat, city.lng]);
+  const loadToRate = useCallback(() => (uid && profile && !isAnonymous ? getPendingReviews(uid) : Promise.resolve([])), [uid, profile, isAnonymous]);
 
   const { value: bookings } = usePolling(loadBookings, 10_000, []);
   const { value: rentals } = usePolling(loadRentals, 15_000, []);
   const { value: parcels } = usePolling(loadParcels, 15_000, []);
-  const { value: online } = usePolling(loadOnline, 30_000, []);
+  const { value: online } = usePolling(loadOnline, 45_000, []);
+  const { value: toRate, refresh: refreshToRate } = usePolling(loadToRate, 60_000, []);
 
   const active = bookings.find((b) => ACTIVE.includes(b.status));
   const firstName = profile?.full_name.split(" ")[0];
@@ -83,10 +91,8 @@ export default function CustomerDashboard() {
       {/* Greeting */}
       <div className="flex items-end justify-between gap-3">
         <div>
-          <p className="flex items-center gap-1 text-sm text-charcoal/55">
-            <MapPin className="w-4 h-4 text-green" /> {profile?.city ?? "Bertoua"}, Cameroun
-          </p>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">
+          <CityButton value={city} onPick={(c) => chooseCity(c === "auto" ? null : c)} />
+          <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight">
             {firstName ? t("dashboard.hello", { name: firstName }) : t("dashboard.helloGuest")}
           </h1>
         </div>
@@ -150,22 +156,43 @@ export default function CustomerDashboard() {
         </Link>
       )}
 
+      {/* Last finished service not rated yet */}
+      {toRate.length > 0 && (
+        <section>
+          <SectionTitle>{t("reviews.reminder", { count: toRate.length })}</SectionTitle>
+          <Card className="p-4">
+            <p className="mb-3 truncate text-sm text-charcoal/65">
+              {t(`reviews.kind.${toRate[0].kind}`)}
+              {toRate[0].label ? ` · ${toRate[0].label}` : ""} · {formatDate(toRate[0].at, locale)}
+            </p>
+            <RateCard
+              key={toRate[0].id}
+              kind={toRate[0].kind}
+              id={toRate[0].id}
+              name={toRate[0].provider_name}
+              next="/dashboard"
+              onRated={() => setTimeout(() => void refreshToRate(), 1800)}
+            />
+          </Card>
+        </section>
+      )}
+
       {/* Services */}
       <section>
         <SectionTitle>{t("dashboard.customer.services")}</SectionTitle>
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+        <div className="grid grid-cols-4 gap-2 sm:gap-3 lg:grid-cols-8">
           {TILES.map((tile) => {
             const count = onlineByService(tile.key);
             return (
               <Link
                 key={tile.key}
                 href={L(tile.href)}
-                className="group flex flex-col items-center gap-2 rounded-2xl border border-grey bg-white p-3 pt-4 text-center transition hover:-translate-y-0.5 hover:border-green/40 hover:shadow-md"
+                className="group flex flex-col items-center gap-2 rounded-2xl border border-grey bg-white p-2 pt-3 text-center transition hover:-translate-y-0.5 hover:border-green/40 hover:shadow-md"
               >
                 <span className={cx("flex h-12 w-12 items-center justify-center rounded-full shadow-sm", tile.tone)}>
                   <ServiceIcon service={tile.key} className="w-6 h-6" />
                 </span>
-                <span className="text-sm font-bold">{t(`services.${tile.key}.name`)}</span>
+                <span className="text-xs font-bold leading-tight sm:text-sm">{t(`services.${tile.key}.name`)}</span>
                 <span className="text-[11px] text-charcoal/45">{count > 0 ? t("dashboard.customer.onlineCount", { count }) : " "}</span>
               </Link>
             );

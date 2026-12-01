@@ -5,14 +5,6 @@ import { supabase, type SavedPlace } from "@/lib/supabase";
 // Saved places stay on the device (no server table yet) — nothing personal leaves the phone.
 const USE_SUPABASE = false;
 
-const DEFAULT_PLACES: Omit<SavedPlace, "id">[] = [
-  { label: "Home", lat: 4.5774, lng: 13.6846, address: "Bertoua centre" },
-  { label: "Work", lat: 4.582, lng: 13.69, address: "Bertoua" },
-  { label: "Market", lat: 4.57, lng: 13.68, address: "March\u00e9 central, Bertoua" },
-  { label: "Hospital", lat: 4.585, lng: 13.675, address: "H\u00f4pital, Bertoua" },
-  { label: "Carrefour", lat: 4.57, lng: 13.69, address: "Carrefour, Bertoua" },
-];
-
 function localKey(userId: string | null, anonToken: string | null) {
   if (userId) return `gobert:saved_places:user:${userId}`;
   return `gobert:saved_places:anon:${anonToken || "anonymous"}`;
@@ -45,10 +37,10 @@ export function useSavedPlaces(userId: string | null, anonToken: string | null) 
       if (raw) {
         setPlaces(JSON.parse(raw));
       } else {
-        setPlaces(DEFAULT_PLACES.map((p) => ({ ...p, id: crypto.randomUUID() })));
+        setPlaces([]);
       }
     } catch {
-      setPlaces(DEFAULT_PLACES.map((p) => ({ ...p, id: crypto.randomUUID() })));
+      setPlaces([]);
     } finally {
       setLoading(false);
     }

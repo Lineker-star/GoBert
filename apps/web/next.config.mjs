@@ -15,15 +15,30 @@ const supabaseHost = (() => {
 })();
 const sb = supabaseHost ? `https://${supabaseHost} wss://${supabaseHost}` : "";
 
+// Optional replacements for the public map services (see lib/map-services.ts).
+const origin = (url) => {
+  try {
+    return new URL(String(url).replace(/[{}]/g, "")).origin;
+  } catch {
+    return "";
+  }
+};
+const mapOrigins = [
+  process.env.NEXT_PUBLIC_TILE_URL,
+  process.env.NEXT_PUBLIC_OSRM_URL,
+  process.env.NEXT_PUBLIC_PHOTON_URL,
+  process.env.NEXT_PUBLIC_NOMINATIM_URL,
+].map(origin).filter(Boolean).join(" ");
+
 // Content-Security-Policy: only the services the app really uses.
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${isDev ? " 'unsafe-eval'" : ""}`,
   "frame-src https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://i.pravatar.cc ${supabaseHost ? `https://${supabaseHost}` : ""}`,
+  `img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://i.pravatar.cc ${mapOrigins} ${supabaseHost ? `https://${supabaseHost}` : ""}`,
   "font-src 'self' data:",
-  `connect-src 'self' ${sb} https://router.project-osrm.org https://nominatim.openstreetmap.org https://photon.komoot.io https://tile.openstreetmap.org https://challenges.cloudflare.com${isDev ? " ws: http://localhost:*" : ""}`,
+  `connect-src 'self' ${sb} ${mapOrigins} https://router.project-osrm.org https://nominatim.openstreetmap.org https://photon.komoot.io https://tile.openstreetmap.org https://challenges.cloudflare.com${isDev ? " ws: http://localhost:*" : ""}`,
   "worker-src 'self' blob:",
   "manifest-src 'self'",
   "frame-ancestors 'none'",

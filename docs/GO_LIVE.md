@@ -98,3 +98,68 @@ démonstration** (all at once), or the **Afficher / Masquer** button of each pro
 - Showing a profile never approves it. Hiding keeps its approval.
 - Enforced by the database (`provider_is_shown`, `admin_set_visibility`, migration 0008), only for
   an admin signed in with 2FA. Every change is in the audit log.
+
+## Cities (1 Dec 2026)
+
+- 95 towns in the 10 regions are active. The list lives in the `cities` table; the app keeps a
+  built-in copy (`apps/web/lib/cities-data.ts`) only for phones that are offline.
+- **Admin console → Villes**: add a town, correct it, or pause it. Changes apply at once, without
+  a new release. A paused town can no longer be chosen, and its providers stay listed under
+  "Toutes les villes".
+- The GPS position is matched to the nearest town *relative to its size* (distance ÷ radius, at
+  most 60 km), by `nearest_city()` in the database and `nearestCity()` in the app.
+- A manual choice lasts for the visit. Otherwise the order is: GPS, the account's main town, Bertoua.
+- Town coordinates: © OpenStreetMap contributors, ODbL.
+
+## Photos
+
+- Riders and service providers must add a profile photo (or logo) and at least one photo of their
+  vehicle or service (8 at most) before they can apply. Rental vehicles can have their own photo.
+- Files go to the public `public-media` bucket, in a folder named after the uploader. Images are
+  redrawn on the phone first, which removes the GPS position hidden in them, and a small
+  `-thumb` copy is uploaded for lists. The database stores only paths, and checks that each file
+  exists and belongs to that person: links to other websites are refused.
+- When an **approved** provider changes photos, customers keep seeing the old ones until an admin
+  accepts the new ones (**Vérifications → Photos à valider**). Photos of individual rental
+  vehicles are published at once. Admins can add or remove profile and gallery photos on the
+  provider's page.
+- Identity documents stay in the private `provider-docs` bucket.
+
+## Reviews
+
+- Each finished trip, rental or delivery can be rated once, by its customer, with a real account.
+  The review can be changed for 30 days. People cannot rate their own services.
+- Anyone can read them. Authors appear as "Awa N."; phone numbers, e-mails and links are masked.
+- **Admin console → Avis des clients**: hide abusive reviews (a reason is required and audited).
+  The average is always recalculated from the visible reviews.
+
+## Security rules added on 1 Dec 2026
+
+| Risk | Rule (enforced by the database) |
+| --- | --- |
+| A modified app lowers the fare | The road distance sent by the phone must be between the straight line and 4 times it (plus 3 km) |
+| Fake trips and ratings | Nobody can accept their own trip or parcel, rent their own vehicle, or rate themselves |
+| Riders taking unsuitable trips | Vehicle type, distance (8 to 25 km), one trip at a time |
+| Following riders | The public sees positions rounded to about 100 m; only the customer of an active trip sees the exact one |
+| Company data | Tax and registration numbers are visible only to the owner and admins |
+| Parcel contacts | Phone numbers are hidden until a courier accepts; only couriers of the same town or within 20 km see the job |
+| Guessing the delivery code | Secure random codes; locked after 5 wrong codes until the sender creates a new one |
+| Double bookings | A vehicle cannot be confirmed twice for the same dates |
+| Flooding | Hourly limits per account or guest: 20 trips, 15 parcels, 10 rentals, 30 reviews, 20 photo changes |
+| Lost history | Removing a vehicle or editing a fleet never deletes past rentals |
+
+## Growing to thousands of users
+
+Ready now: searches, filters and pages run in the database with indexes, the map only loads the 80
+nearest riders, lists are capped, and screens stop refreshing in the background (riders' trip
+requests excepted).
+
+Before real growth:
+1. **Map services.** The public OpenStreetMap, Photon, Nominatim and OSRM servers forbid or limit
+   heavy use and may block the app. Use a paid or self-hosted service and set the
+   `NEXT_PUBLIC_TILE_URL`, `NEXT_PUBLIC_PHOTON_URL`, `NEXT_PUBLIC_NOMINATIM_URL` and
+   `NEXT_PUBLIC_OSRM_URL` variables in Vercel, then redeploy.
+2. **Plans.** Move Supabase and Vercel to paid plans, and watch database load and storage traffic.
+   Each online rider asks for new trips every 3 seconds: around a few hundred riders online at
+   once, replace this polling with push notifications.
+3. **Load test** with realistic traffic. This has not been done yet.

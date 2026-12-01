@@ -3,6 +3,7 @@
 // talks to the in-memory demo backend under /api/mock (local demos and tests only).
 import * as sb from "./sb-api";
 import { ApiError } from "./api-error";
+import { compressImage } from "./image-compress";
 import type {
   MockUser,
   MockProvider,
@@ -19,7 +20,13 @@ import type {
   ParcelSize,
   ServiceKey,
   ProviderKind,
+  ProviderSearch,
+  NearbyRider,
+  PublicReviews,
+  PendingReview,
+  TransactionKind,
 } from "./mock-store";
+import type { City, LatLng } from "./cities";
 
 export { ApiError };
 export const USE_MOCKS = typeof process !== "undefined" && process.env.NEXT_PUBLIC_USE_MOCKS === "true";
@@ -89,6 +96,33 @@ export const getPublicProviders = (opts: { online?: boolean; service?: ServiceKe
 
 export const getPublicProvider = (id: string) => (USE_MOCKS ? request<PublicProvider>(`/api/mock/providers/${id}`) : sb.getPublicProvider(id));
 
+export const listCities = () => (USE_MOCKS ? request<City[]>("/api/mock/cities") : sb.listCities());
+
+/** One page of verified providers, filtered and sorted on the server. */
+export const searchProviders = (s: ProviderSearch): Promise<{ total: number; items: PublicProvider[] }> => {
+  if (!USE_MOCKS) return sb.searchProviders(s);
+  const p = new URLSearchParams();
+  for (const k of ["city", "service", "kind", "query", "limit", "offset"] as const) if (s[k]) p.set(k, String(s[k]));
+  if (s.online) p.set("online", "1");
+  if (s.near) p.set("near", `${s.near.lat},${s.near.lng}`);
+  return request(`/api/mock/providers/search?${p}`);
+};
+
+/** Riders online around a point (for the map). */
+export const getNearbyRiders = (near: LatLng, radiusM = 15_000) =>
+  USE_MOCKS ? request<NearbyRider[]>(`/api/mock/providers/nearby?lat=${near.lat}&lng=${near.lng}&radius=${radiusM}`) : sb.getNearbyRiders(near, radiusM);
+
+// ---------------------------------------------------------------- reviews
+
+/** Public: anyone can read a provider's reviews. */
+export const getProviderReviews = (id: string, limit = 5, offset = 0) =>
+  USE_MOCKS ? request<PublicReviews | null>(`/api/mock/providers/${id}/reviews?limit=${limit}&offset=${offset}`) : sb.getProviderReviews(id, limit, offset);
+/** Finished services this customer has not rated yet. */
+export const getPendingReviews = (userId: string) =>
+  USE_MOCKS ? request<PendingReview[]>(`/api/mock/reviews?user=${q(userId)}`) : sb.getPendingReviews();
+export const rateTransaction = async (kind: TransactionKind, id: string, stars: number, comment: string, userId: string): Promise<boolean> =>
+  USE_MOCKS ? (await post<{ ok: boolean }>("/api/mock/reviews", { kind, id, stars, comment, user: userId })).ok : sb.rateTransaction(kind, id, stars, comment);
+
 /** Offers, fleet and reviews of a provider — registered users only. */
 export const getProviderOffers = (id: string) =>
   USE_MOCKS ? request<ProviderOffers>(`/api/mock/providers/${id}/offers`) : sb.getProviderOffers(id);
@@ -107,6 +141,25 @@ export const updateProviderSettings = (id: string, user: string, settings: { acc
   USE_MOCKS ? patch<MockProvider>(`/api/mock/providers/${id}`, { user, ...settings }) : sb.updateProviderSettings(id, user, settings);
 
 // ---------------------------------------------------------------- onboarding
+
+/**
+ * Prepares and uploads a public photo. The image is redrawn first, which also removes the
+ * GPS position that phones hide inside photos.
+ */
+export async function uploadPhoto(userId: string, kind: string, file: File): Promise<string> {
+  const full = await compressImage(file, USE_MOCKS ? 90 * 1024 : 320 * 1024, USE_MOCKS ? 900 : 1600);
+  if (USE_MOCKS) return full.dataUrl;
+  const thumb = await compressImage(file, 45 * 1024, 480);
+  return sb.uploadPhoto(userId, kind, full.dataUrl, thumb.dataUrl);
+}
+
+/** Best effort: removes a photo that is no longer used. */
+export const deletePhoto = async (path: string) => {
+  if (!USE_MOCKS && !path.startsWith("data:")) await sb.deletePhoto(path).catch(() => undefined);
+};
+
+export const updateProviderMedia = (providerId: string, userId: string, photo: string | null, photos: string[]) =>
+  USE_MOCKS ? post<MockProvider>(`/api/mock/providers/${providerId}/media`, { user: userId, photo, photos }) : sb.updateProviderMedia(photo, photos);
 
 /** In Supabase mode documents go to private storage; mock mode keeps the inline preview. */
 export async function uploadDocument(userId: string, type: string, dataUrl: string): Promise<string | undefined> {
@@ -142,7 +195,8 @@ export const getProviderBookings = (providerId: string) =>
 
 // ---------------------------------------------------------------- rentals
 
-export const getRentals = () => (USE_MOCKS ? request<RentalVehicle[]>("/api/mock/rentals") : sb.getRentals());
+export const getRentals = (o: { city?: string | null; provider?: string | null } = {}) =>
+  USE_MOCKS ? request<RentalVehicle[]>(`/api/mock/rentals?city=${q(o.city ?? "")}&provider=${q(o.provider ?? "")}`) : sb.getRentals(o);
 export const createRentalRequest = (input: {
   vehicle_id: string;
   customer_user_id: string | null;
@@ -170,7 +224,7 @@ export const updateFleetVehicle = (
   providerId: string,
   user: string,
   vehicleId: string,
-  changes: { available?: boolean; price_per_day_xaf?: number; price_per_hour_xaf?: number; with_driver?: boolean },
+  changes: { available?: boolean; price_per_day_xaf?: number; price_per_hour_xaf?: number; with_driver?: boolean; photo?: string },
 ) =>
   USE_MOCKS
     ? patch<RentalVehicle>(`/api/mock/providers/${providerId}/fleet`, { user, vehicle_id: vehicleId, ...changes })
@@ -200,6 +254,9 @@ export const getSenderParcels = (userId: string) =>
   USE_MOCKS ? request<ExpressParcel[]>(`/api/mock/express?sender=${q(userId)}`) : sb.getSenderParcels();
 export const getProviderParcels = (providerId: string) =>
   USE_MOCKS ? request<ExpressParcel[]>(`/api/mock/express?provider=${q(providerId)}`) : sb.getProviderParcels();
+/** Sender only: a new delivery code (also unlocks a delivery after too many wrong codes). */
+export const renewParcelCode = (id: string, userId: string) =>
+  USE_MOCKS ? post<ExpressParcel>(`/api/mock/express/${id}/code`, { user: userId }) : sb.renewParcelCode(id);
 export const acceptParcel = (id: string, providerId: string) =>
   USE_MOCKS ? post<{ ok: boolean }>(`/api/mock/express/${id}/accept`, { provider_id: providerId }) : sb.acceptParcel(id);
 export const pickupParcel = (id: string, providerId: string) =>

@@ -21,6 +21,13 @@ const ACTION_LABEL: Record<string, string> = {
   unblock: "Déblocage de compte",
   cancel: "Annulation de course",
   pricing: "Changement de tarif",
+  city: "Ville modifiée",
+  media_submit: "Nouvelles photos envoyées",
+  media_approve: "Photos validées",
+  media_reject: "Photos refusées",
+  media_edit: "Photos modifiées",
+  review_hide: "Avis masqué",
+  review_show: "Avis rétabli",
 };
 
 export default function AuditPage() {

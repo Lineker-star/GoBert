@@ -1,5 +1,5 @@
 import { queueRequest } from "./offline-queue";
-import { request, getPublicProviders, getPublicProvider, USE_MOCKS } from "./api";
+import { request, USE_MOCKS } from "./api";
 import * as sb from "./sb-api";
 import type { MockBooking, PublicProvider, PaymentMethod, VehicleType as StoreVehicleType } from "./mock-store";
 
@@ -17,7 +17,7 @@ export type Estimate = { fare_estimate_xaf: number; distance_m: number; eta_min:
 /** Fare estimate. Pass the road distance from the routing engine when known. */
 export async function estimateFare(pickup: LatLng, dropoff: LatLng, vehicleType: VehicleType, roadDistanceM?: number): Promise<Estimate> {
   if (USE_MOCKS) {
-    return request<Estimate>("/api/mock/estimate", { method: "POST", json: { pickup, dropoff, vehicle_type: vehicleType } });
+    return request<Estimate>("/api/mock/estimate", { method: "POST", json: { pickup, dropoff, vehicle_type: vehicleType, distance_m: roadDistanceM } });
   }
   return sb.estimateTrip(pickup, dropoff, vehicleType, roadDistanceM);
 }
@@ -32,6 +32,8 @@ export type CreateBookingInput = {
   payment_method: PaymentMethod;
   notes?: string;
   distance_m?: number;
+  /** Rider chosen by the customer, who gets the request first. */
+  rider_id?: string | null;
 };
 
 /** Creates a booking. Throws Error("queued") when offline (mock mode) — background sync sends it later. */
@@ -70,17 +72,8 @@ export async function setBookingStatus(bookingId: string, status: BookingStatus)
   return r.ok;
 }
 
-/** Throws ApiError(401) for guests — the UI asks them to sign in first. */
-export async function rateBooking(bookingId: string, stars: number, comment: string): Promise<boolean> {
-  if (!USE_MOCKS) return sb.rateTrip(bookingId, stars, comment);
-  const r = await request<{ ok: boolean }>(`/api/mock/bookings/${bookingId}/rate`, { method: "POST", json: { stars, comment } }).catch(() => ({ ok: false }));
-  return r.ok;
-}
-
 export async function getIncomingForProvider(providerId: string): Promise<Booking[]> {
   if (!USE_MOCKS) return sb.incomingRequests().catch(() => []);
   return request<Booking[]>(`/api/mock/providers/${providerId}/incoming`).catch(() => []);
 }
 
-export const getDirectoryProviders = (onlineOnly = false) => getPublicProviders({ online: onlineOnly });
-export const getProvider = (id: string) => getPublicProvider(id).catch(() => null);

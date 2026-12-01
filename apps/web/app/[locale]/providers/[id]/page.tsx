@@ -2,14 +2,17 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { BadgeCheck, Building2, Clock, Lock, MessageCircle, Phone, Star } from "lucide-react";
+import { BadgeCheck, Clock, Lock, MapPin, MessageCircle, Phone } from "lucide-react";
 import AppShell from "@/components/ui/AppShell";
 import { Avatar, Badge, Button, Card, EmptyState, PageLoader, SectionTitle } from "@/components/ui/primitives";
 import { ServiceIcon, VEHICLE_ICON } from "@/components/ui/brand";
+import { Gallery, MediaImage, Rating } from "@/components/ui/photos";
+import { ProviderReviews } from "@/components/reviews/Reviews";
+import { providerAction } from "@/components/providers/ProviderCard";
 import { useAuth } from "@/lib/auth";
 import { getProviderOffers, getPublicProvider, type ProviderOffers } from "@/lib/api";
 import type { PublicProvider } from "@/lib/mock-store";
-import { formatDate, formatXAF, whatsappLink } from "@/lib/format";
+import { formatXAF, whatsappLink } from "@/lib/format";
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
@@ -54,7 +57,7 @@ export default function ProviderPage() {
   const isRider = p.kind === "rider";
   const VIcon = VEHICLE_ICON[p.vehicle?.type ?? "car"];
   const signInHref = `/${locale}/auth?next=${encodeURIComponent(`/${locale}/providers/${id}`)}`;
-  const bookHref = isRider && p.vehicle ? `/${locale}?vehicle=${p.vehicle.type}` : p.services.includes("rent") ? `/${locale}/rent?provider=${p.id}` : `/${locale}/express`;
+  const action = providerAction(p, locale);
 
   return (
     <AppShell back="/directory" title={p.display_name}>
@@ -62,32 +65,30 @@ export default function ProviderPage() {
         <Card className="overflow-hidden">
           <div className="h-24 bg-gradient-to-r from-green to-forest" aria-hidden />
           <div className="-mt-10 flex flex-wrap items-end gap-4 px-5 pb-5">
-            {isRider ? (
-              <Avatar name={p.display_name} src={p.photo} size={84} className="ring-4 ring-white" />
-            ) : (
-              <span className="flex h-[84px] w-[84px] items-center justify-center rounded-3xl bg-forest text-white ring-4 ring-white">
-                <Building2 className="w-9 h-9" />
-              </span>
-            )}
+            <Avatar name={p.display_name} src={p.photo} size={96} className="ring-4 ring-white" />
             <div className="min-w-0 flex-1 pt-10">
               <h1 className="flex items-center gap-2 text-2xl font-extrabold">
                 <span className="truncate">{p.display_name}</span>
                 <BadgeCheck className="w-5 h-5 shrink-0 text-green" aria-label={t("directory.verified")} />
               </h1>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-charcoal/60">
-                <Badge tone={p.is_online ? "green" : "grey"} dot>
-                  {p.is_online ? t("directory.online") : t("directory.offline")}
-                </Badge>
-                <span className="inline-flex items-center gap-1 font-bold text-orange">
-                  <Star className="w-4 h-4 fill-orange" /> {p.rating_count ? p.rating_avg.toFixed(1) : t("directory.new")}
+                {isRider && (
+                  <Badge tone={p.is_online ? "green" : "grey"} dot>
+                    {p.is_online ? t("directory.online") : t("directory.offline")}
+                  </Badge>
+                )}
+                <Rating avg={p.rating_avg} count={p.rating_count} />
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <MapPin className="h-4 w-4 text-green" /> {p.city}
                 </span>
-                {p.rating_count > 0 && <span>({p.rating_count})</span>}
                 <span>· {t("providerPage.trips", { count: p.trips_completed })}</span>
               </div>
             </div>
-            <Button href={bookHref} variant="accent" className="w-full sm:w-auto">
-              {isRider ? t("directory.book") : p.services.includes("rent") ? t("directory.seeFleet") : t("directory.sendParcel")}
-            </Button>
+            {action.label !== "contact" && (
+              <Button href={action.href} variant="accent" className="w-full sm:w-auto">
+                {t(`directory.${action.label}`)}
+              </Button>
+            )}
           </div>
           {isRider && p.vehicle && (
             <div className="mx-5 mb-5 flex items-center gap-3 rounded-2xl bg-ivory p-3 text-sm">
@@ -98,7 +99,14 @@ export default function ProviderPage() {
             </div>
           )}
           {p.bio && <p className="px-5 pb-5 text-sm text-charcoal/70">{p.bio}</p>}
+          {p.photos?.length > 0 && (
+            <div className="px-5 pb-5">
+              <Gallery photos={p.photos} name={p.display_name} />
+            </div>
+          )}
         </Card>
+
+        <ProviderReviews providerId={p.id} />
 
         {!registered ? (
           <Card className="p-6 text-center">
@@ -172,7 +180,7 @@ export default function ProviderPage() {
                     const Icon = VEHICLE_ICON[v.type] ?? VIcon;
                     return (
                       <div key={v.id} className="flex items-center gap-3 rounded-2xl border border-grey p-3">
-                        <Icon className="w-6 h-6 text-green" />
+                        <MediaImage path={v.photo} size="thumb" className="h-14 w-20 rounded-xl object-cover" fallback={<Icon className="w-6 h-6 text-green" />} />
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-bold">
                             {v.brand} {v.model}
@@ -192,27 +200,6 @@ export default function ProviderPage() {
                 </Button>
               </Card>
             )}
-
-            <Card className="p-5">
-              <SectionTitle>{t("providerPage.reviews")}</SectionTitle>
-              {offers.reviews.length === 0 ? (
-                <p className="text-sm text-charcoal/50">{t("providerPage.noReviews")}</p>
-              ) : (
-                <ul className="divide-y divide-grey/70">
-                  {offers.reviews.map((r, i) => (
-                    <li key={i} className="py-3">
-                      <p className="flex items-center gap-1 text-sm font-bold text-orange">
-                        {Array.from({ length: r.stars }).map((_, j) => (
-                          <Star key={j} className="w-3.5 h-3.5 fill-orange" />
-                        ))}
-                        <span className="ml-2 text-xs font-normal text-charcoal/45">{formatDate(r.at, locale)}</span>
-                      </p>
-                      {r.comment && <p className="mt-1 text-sm text-charcoal/75">{r.comment}</p>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
           </>
         )}
       </div>

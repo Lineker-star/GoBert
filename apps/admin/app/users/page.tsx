@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
 import { Card, Initials, PageTitle, Pill, ROLE_LABEL, StatusBadge, dt } from "@/components/ui";
+import { CityFilter } from "@/components/CityFilter";
 import ExportButton from "@/components/ExportButton";
 import { blockUser, getUsers, type User } from "@/lib/admin-api";
 
@@ -16,13 +17,18 @@ const ROLES = [
 
 export default function UsersPage() {
   const [role, setRole] = useState("");
+  const [city, setCity] = useState("");
   const [query, setQuery] = useState("");
   const [users, setUsers] = useState<User[] | null>(null);
 
   useEffect(() => {
+    let current = true;
     setUsers(null);
-    getUsers(role || undefined).then(setUsers);
-  }, [role]);
+    getUsers(role || undefined, city || undefined).then((u) => current && setUsers(u));
+    return () => {
+      current = false;
+    };
+  }, [role, city]);
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -57,7 +63,8 @@ export default function UsersPage() {
             {r.label}
           </Pill>
         ))}
-        <div className="relative ml-auto w-full sm:w-72">
+        <CityFilter value={city} onChange={setCity} className="sm:ml-auto" />
+        <div className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-charcoal/40" />
           <input
             value={query}

@@ -10,10 +10,12 @@ import {
   type PaymentMethod,
   type VehicleType,
 } from "@/lib/mock-store";
+import { inServiceArea } from "@/lib/cities";
 import { json, bad, body } from "@/lib/api-helpers";
 
 const VEHICLES: VehicleType[] = ["moto", "taxi", "tricycle", "truck"];
 const PAYMENTS: PaymentMethod[] = ["cash", "mtn_momo", "orange_money"];
+const ACTIVE = ["accepted", "arriving", "in_progress"];
 const REVEALED = ["accepted", "arriving", "in_progress", "completed"];
 
 type Point = { lat: number; lng: number; label?: string };
@@ -25,7 +27,9 @@ function forCustomer(b: MockBooking) {
   const revealed = !!p && REVEALED.includes(b.status);
   return {
     ...b,
-    provider: p ? toPublicProvider(p) : null,
+    // The exact position is only for the customer of a trip in progress.
+    provider: p ? { ...toPublicProvider(p), ...(ACTIVE.includes(b.status) ? { last_location: p.last_location } : {}) } : null,
+    requested_provider_name: b.requested_provider ? getProvider(b.requested_provider)?.display_name ?? null : null,
     provider_phone: revealed ? p!.phone : null,
   };
 }
@@ -40,9 +44,12 @@ export async function POST(req: NextRequest) {
     passenger_name?: string;
     passenger_phone?: string;
     notes?: string;
+    distance_m?: number;
+    rider_id?: string | null;
   }>(req);
   if (!b.vehicle_type || !VEHICLES.includes(b.vehicle_type)) return bad("invalid vehicle_type");
   if (!validPoint(b.pickup) || !validPoint(b.dropoff)) return bad("invalid pickup or dropoff");
+  if (!inServiceArea(b.pickup) || !inServiceArea(b.dropoff)) return bad("outside_area", 422);
   const booking = createBooking({
     passenger_id: b.passenger_id ?? "anon",
     vehicle_type: b.vehicle_type,
@@ -52,6 +59,8 @@ export async function POST(req: NextRequest) {
     passenger_name: b.passenger_name ?? null,
     passenger_phone: b.passenger_phone ?? null,
     notes: b.notes?.slice(0, 300) ?? null,
+    distance_m: Number(b.distance_m) || null,
+    rider_id: b.rider_id ?? null,
   });
   return json(forCustomer(booking));
 }

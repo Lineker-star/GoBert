@@ -1,6 +1,7 @@
 // Admin data API. Production: Supabase RPCs, each of which re-checks in the database
 // that the caller is an admin in a 2FA (aal2) session. Demo: the web app's /api/mock.
 import { supabase, USE_MOCKS } from "./supabase";
+import { compress } from "./image";
 
 const WEB = process.env.NEXT_PUBLIC_WEB_API_URL ?? "http://localhost:3000";
 
@@ -33,7 +34,11 @@ export type Provider = {
   vehicle: null | { type: string; brand: string; model: string; plate: string; color: string; year?: number | null; seats?: number | null; payload_kg?: number | null };
   business: null | { name: string; type: string; registration_number: string; tax_id: string; address: string; description: string };
   schedule: { days: number[]; start: string; end: string; is_24h: boolean };
+  /** Profile photo or logo, then vehicle / service photos (paths in the public-media bucket). */
   photo: string | null;
+  photos?: string[];
+  /** New photos waiting for an admin; customers still see the current ones. */
+  pending_media?: { photo: string | null; photos: string[]; at: string } | null;
   managed_by_admin?: boolean;
   claim_phone?: string | null;
   /** false = hidden from customers. Only profiles without an account can be hidden. */
@@ -58,7 +63,9 @@ export type User = {
 };
 
 export type Doc = { id: string; type: string; name: string; size: number; data_url?: string; storage_path?: string };
-export type FleetVehicle = { id: string; type: string; brand: string; model: string; plate: string; price_per_day_xaf: number; price_per_hour_xaf?: number; deposit_xaf?: number; seats?: number | null; with_driver: boolean; available: boolean };
+export type FleetVehicle = { id: string; type: string; brand: string; model: string; plate: string; price_per_day_xaf: number; price_per_hour_xaf?: number; deposit_xaf?: number; seats?: number | null; with_driver: boolean; available: boolean; photo?: string | null; photo_url?: string | null };
+export type AdminCity = { name: string; region: string; lat: number; lng: number; radius_km: number; tier: number; is_active: boolean; users: number; providers: number; pending: number };
+export type AdminReview = { id: string; kind: string; stars: number; comment: string | null; author: string; hidden: boolean; hidden_reason: string | null; at: string; provider_id: string; provider_name: string | null };
 export type AuditEntry = { id: string; provider_id: string | null; decision: string; reason: string | null; at: string };
 export type ProviderDetail = { provider: Provider; documents: Doc[]; owner: User | null; fleet: FleetVehicle[]; audit: AuditEntry[] };
 
@@ -130,22 +137,29 @@ export const getStats = (days = 14): Promise<DayStat[] | null> =>
   USE_MOCKS ? get<DayStat[]>(`/api/mock/admin/stats?days=${days}`) : rpc<DayStat[]>("admin_stats", { p_days: days });
 export const getOverview = () => (USE_MOCKS ? get<Overview>("/api/mock/admin/overview") : rpc<Overview>("admin_overview"));
 
-export async function getQueue(status?: string, kind?: string): Promise<Provider[]> {
+export const getCounts = () => (USE_MOCKS ? get<{ pending: number; media: number }>("/api/mock/admin/counts") : rpc<{ pending: number; media: number }>("admin_counts"));
+/** null when the list could not be loaded. */
+export const getCities = () => (USE_MOCKS ? get<AdminCity[]>("/api/mock/admin/cities") : rpc<AdminCity[]>("admin_cities"));
+export const getReviews = () => (USE_MOCKS ? get<AdminReview[]>("/api/mock/admin/reviews") : rpc<AdminReview[]>("admin_reviews", { p_limit: 500 }));
+
+export async function getQueue(status?: string, kind?: string, city?: string, media = false): Promise<Provider[]> {
   if (USE_MOCKS) {
     const q = new URLSearchParams();
+    if (city) q.set("city", city);
+    if (media) q.set("media", "1");
     if (status) q.set("status", status);
     if (kind) q.set("kind", kind);
     return (await get<Provider[]>(`/api/mock/admin/queue?${q.toString()}`)) ?? [];
   }
-  return (await rpc<Provider[]>("admin_queue", { p_status: status ?? null, p_kind: kind ?? null })) ?? [];
+  return (await rpc<Provider[]>("admin_queue", { p_status: status ?? null, p_kind: kind ?? null, p_city: city ?? null, p_media: media, p_limit: 2000 })) ?? [];
 }
 
 export const getProviderDetail = (id: string) =>
   USE_MOCKS ? get<ProviderDetail>(`/api/mock/admin/providers/${id}`) : rpc<ProviderDetail>("admin_provider_detail", { p_id: id });
 
-export async function getUsers(role?: string): Promise<User[]> {
-  if (USE_MOCKS) return (await get<User[]>(`/api/mock/admin/users${role ? `?role=${role}` : ""}`)) ?? [];
-  return (await rpc<User[]>("admin_users", { p_role: role ?? null })) ?? [];
+export async function getUsers(role?: string, city?: string): Promise<User[]> {
+  if (USE_MOCKS) return (await get<User[]>(`/api/mock/admin/users?${new URLSearchParams({ ...(role && { role }), ...(city && { city }) })}`)) ?? [];
+  return (await rpc<User[]>("admin_users", { p_role: role ?? null, p_city: city ?? null, p_limit: 2000 })) ?? [];
 }
 
 export const getActivity = () => (USE_MOCKS ? get<Activity>("/api/mock/admin/activity") : rpc<Activity>("admin_activity"));
@@ -184,6 +198,57 @@ export async function createProvider(kind: Kind, data: Record<string, unknown>, 
 export async function updateProvider(id: string, data: Record<string, unknown>) {
   if (USE_MOCKS) return send(`/api/mock/admin/providers/${id}`, "PATCH", { data });
   return rpcResult("admin_update_provider", { p_id: id, p_data: data });
+}
+
+export async function saveCity(c: Pick<AdminCity, "name" | "region" | "lat" | "lng" | "radius_km" | "tier" | "is_active">) {
+  if (USE_MOCKS) return send("/api/mock/admin/cities", "POST", c);
+  return rpcResult("admin_save_city", { p_name: c.name, p_region: c.region, p_lat: c.lat, p_lng: c.lng, p_radius_km: c.radius_km, p_tier: c.tier, p_active: c.is_active });
+}
+
+export async function hideReview(id: string, hidden: boolean, reason: string | null) {
+  if (USE_MOCKS) return send("/api/mock/admin/reviews", "POST", { id, hidden, reason });
+  return rpcResult("admin_hide_review", { p_id: id, p_hidden: hidden, p_reason: reason });
+}
+
+// ------------------------------------------------------------------ photos
+
+const MEDIA_PATH = /^[0-9a-f-]{36}\/[a-z0-9-]{3,80}\.(jpg|png|webp)$/;
+
+/** Address of a photo in our storage (never another website). */
+export function mediaUrl(path: string | null | undefined, thumb = false): string | null {
+  if (!path) return null;
+  if (path.startsWith("data:image/")) return path; // demo mode
+  if (!MEDIA_PATH.test(path)) return null;
+  const file = thumb ? path.replace(/\.(\w+)$/, "-thumb.$1") : path;
+  return supabase.storage.from("public-media").getPublicUrl(file).data.publicUrl;
+}
+
+/** Compresses (which also removes the GPS position hidden in photos) and uploads a photo. */
+export async function uploadPhoto(kind: string, file: File): Promise<{ path?: string; error?: string }> {
+  try {
+    if (USE_MOCKS) return { path: (await compress(file, 900, 90 * 1024)).dataUrl };
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) return { error: "Session expirée, reconnectez-vous." };
+    const base = `${data.user.id}/${kind}-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+    for (const [path, dim, max] of [[`${base}-thumb.jpg`, 480, 45 * 1024], [`${base}.jpg`, 1600, 320 * 1024]] as const) {
+      const { blob } = await compress(file, dim, max);
+      const { error } = await supabase.storage.from("public-media").upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
+      if (error) return { error: error.message };
+    }
+    return { path: `${base}.jpg` };
+  } catch {
+    return { error: "photo illisible, essayez une autre image." };
+  }
+}
+
+export async function setMedia(id: string, photo: string | null, photos: string[]) {
+  if (USE_MOCKS) return send(`/api/mock/admin/providers/${id}/media`, "PUT", { photo, photos });
+  return rpcResult("admin_set_media", { p_id: id, p_photo: photo, p_photos: photos });
+}
+
+export async function reviewMedia(id: string, approve: boolean, reason: string | null) {
+  if (USE_MOCKS) return send(`/api/mock/admin/providers/${id}/media`, "POST", { approve, reason });
+  return rpcResult("admin_review_media", { p_id: id, p_approve: approve, p_reason: reason });
 }
 
 /** Show or hide profiles without an account. `data` is the number of profiles that changed. */

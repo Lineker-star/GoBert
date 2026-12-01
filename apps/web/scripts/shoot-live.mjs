@@ -36,12 +36,24 @@ const browser = await chromium.launch();
 
 // Guest books a real trip through the UI
 {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    geolocation: { latitude: 4.5776, longitude: 13.6852, accuracy: 12 },
+    permissions: ["geolocation"],
+  });
   const page = await ctx.newPage();
   watch(page, "guest");
+  const rpc = (fn, body = {}) =>
+    page.evaluate(
+      async ([url, key, name, args]) => (await fetch(`${url}/rest/v1/rpc/${name}`, { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify(args) })).json(),
+      [process.env.SUPABASE_URL, process.env.SUPABASE_KEY, fn, body],
+    );
   let apiOnline = null;
   page.on("response", async (res) => {
-    if (res.url().includes("/rpc/list_public_providers") && /"p_online":\s*true/.test(res.request().postData() ?? "")) apiOnline = (await res.json().catch(() => [])).length;
+    // The home screen counts the riders around the customer with the selected vehicle (moto).
+    if (res.url().includes("/rpc/nearby_riders")) apiOnline = (await res.json().catch(() => [])).filter((r) => r.vehicle === "moto").length;
   });
   await page.goto(`${BASE}/fr`, { waitUntil: "networkidle" });
   await page.waitForTimeout(5000);
@@ -49,6 +61,11 @@ const browser = await chromium.launch();
   // The number must be the real one, including zero (never demo profiles).
   const shown = /Aucun/.test(online) ? 0 : Number(online.match(/\d+/)?.[0] ?? NaN);
   check("home shows the real number of online riders", apiOnline !== null && shown === apiOnline, "page: " + online.trim() + " | database: " + apiOnline);
+  check("GPS finds the town by itself", (await page.getByRole("button", { name: /^Ville : Bertoua/ }).count()) > 0 && (await page.getByText(/GPS précise à/).count()) > 0);
+  const cities = await rpc("list_cities");
+  const asked = ["Yaoundé", "Douala", "Ebolowa", "Sangmélima", "Nkongsamba", "Buea", "Kumba", "Limbé", "Tiko", "Bamenda", "Bafoussam", "Ngaoundéré", "Garoua", "Maroua", "Abong-Mbang"];
+  check("all requested towns are live", Array.isArray(cities) && asked.every((n) => cities.some((c) => c.name === n)), `${cities?.length} towns`);
+  await shot(page, "00-live-home");
   await page.getByLabel("Départ").fill("Marché");
   await page.getByRole("button", { name: /Marché Central/ }).first().click();
   await page.getByLabel("Arrivée").fill("Hôpital");
@@ -86,11 +103,19 @@ const browser = await chromium.launch();
   // Directory from the database; guests never get phone numbers
   await page.goto(`${BASE}/fr/directory`, { waitUntil: "networkidle" });
   await page.waitForTimeout(4000);
-  const cards = await page.locator('a[href*="/providers/"]').count();
+  const providerLinks = () => page.evaluate(() => new Set([...document.querySelectorAll('a[href*="/providers/"]')].map((a) => a.getAttribute("href"))).size);
+  const inTown = (await rpc("search_providers", { p_city: "Bertoua", p_limit: 24 })).total;
+  const townCards = await providerLinks();
+  check("directory shows exactly the town's published providers", townCards === Math.min(inTown, 24), `page: ${townCards} | database: ${inTown}`);
+  if (inTown === 0) {
+    check("empty town says so", (await page.locator("text=Aucun prestataire vérifié à Bertoua pour le moment").count()) > 0);
+    await page.getByRole("button", { name: "Voir toutes les villes" }).click();
+    await page.waitForTimeout(3000);
+  }
   const telLinks = await page.locator('a[href^="tel:"]').count();
-  const expected = await page.evaluate(async ([url, key]) => (await (await fetch(url + "/rest/v1/rpc/list_public_providers", { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: "{}" })).json()).length, [process.env.SUPABASE_URL, process.env.SUPABASE_KEY]);
-  check("directory shows exactly the published providers", cards === expected, `page: ${cards} | database: ${expected}`);
-  if (expected === 0) check("empty directory says so", (await page.locator("text=Aucun prestataire vérifié pour le moment").count()) > 0);
+  const expected = (await rpc("search_providers", { p_limit: 24, ...(inTown ? { p_city: "Bertoua" } : {}) })).total;
+  const cards = await providerLinks();
+  check("all-towns list matches the database", cards === Math.min(expected, 24), `page: ${cards} | database: ${expected}`);
   check("guests get no phone numbers", telLinks === 0, `${telLinks} tel: links`);
   await shot(page, "04-live-directory");
   if (cards > 0) {

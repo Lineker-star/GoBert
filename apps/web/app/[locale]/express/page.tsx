@@ -3,11 +3,16 @@ import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Camera, CircleCheck, Package, Truck, X } from "lucide-react";
 import AppShell from "@/components/ui/AppShell";
-import { Alert, Badge, Button, Card, Field, Input, PageLoader, RouteLine, STATUS_TONE, Textarea, cx } from "@/components/ui/primitives";
+import { Alert, Badge, Button, Card, Input, PageLoader, RouteLine, STATUS_TONE, Textarea, cx } from "@/components/ui/primitives";
+import PlaceField, { type PlacePoint } from "@/components/booking/PlaceField";
+import { RateCard } from "@/components/reviews/Reviews";
 import { useAuth } from "@/lib/auth";
-import { createParcel, getParcel } from "@/lib/api";
+import { createParcel, getParcel, renewParcelCode } from "@/lib/api";
 import { compressImage } from "@/lib/image-compress";
-import { BERTOUA_PLACES } from "@/lib/constants";
+import { useCity } from "@/lib/city";
+import { inServiceArea } from "@/lib/cities";
+import { useErrorText } from "@/lib/errors";
+import { reverseGeocode } from "@/lib/geocode";
 import { formatDate, formatXAF } from "@/lib/format";
 import type { ExpressParcel, ParcelSize } from "@/lib/mock-store";
 
@@ -17,14 +22,6 @@ const SIZES: { key: ParcelSize; base: number }[] = [
   { key: "large", base: 2000 },
 ];
 const FLOW = ["requested", "accepted", "in_transit", "delivered"] as const;
-
-/** Resolve a typed landmark to coordinates using the known Bertoua places (fallback: centre). */
-function resolve(label: string) {
-  const l = label.trim().toLowerCase();
-  const hit = BERTOUA_PLACES.find((p) => p.label.toLowerCase() === l || l.includes(p.label.toLowerCase()));
-  const c = hit ?? BERTOUA_PLACES[0];
-  return { lat: c.lat, lng: c.lng, label: label.trim() };
-}
 
 export default function ExpressPage() {
   const t = useTranslations();
@@ -38,8 +35,13 @@ export default function ExpressPage() {
   const [senderPhone, setSenderPhone] = useState("");
   const [receiverName, setReceiverName] = useState("");
   const [receiverPhone, setReceiverPhone] = useState("");
-  const [from, setFrom] = useState("Bertoua Centre");
-  const [to, setTo] = useState("");
+  const errorText = useErrorText();
+  const { city, position } = useCity();
+  // Real places with coordinates: an address we cannot locate is never replaced by a guess.
+  const [from, setFrom] = useState<PlacePoint | null>(null);
+  const [to, setTo] = useState<PlacePoint | null>(null);
+  const [locating, setLocating] = useState(false);
+  const near = from ?? position ?? city;
   const [size, setSize] = useState<ParcelSize>("small");
   const [notes, setNotes] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
@@ -63,14 +65,49 @@ export default function ExpressPage() {
     if (!parcelId) return;
     const load = () => getParcel(parcelId, user?.id).then(setParcel).catch(() => undefined);
     void load();
-    const id = setInterval(load, 4000);
+    const id = setInterval(() => document.visibilityState === "visible" && load(), 5000);
     return () => clearInterval(id);
   }, [parcelId, user?.id]);
+
+  const useMyPosition = () => {
+    if (!navigator.geolocation) return setError(t("geo.unavailable"));
+    setLocating(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      async (p) => {
+        const point = { lat: p.coords.latitude, lng: p.coords.longitude };
+        if (!inServiceArea(point)) setError(t("errors.outsideArea"));
+        else {
+          const label = await reverseGeocode(point.lat, point.lng, locale);
+          setFrom({ ...point, label: label ? label.split(",").slice(0, 2).join(",").trim() : t("planner.myLocation") });
+        }
+        setLocating(false);
+      },
+      (e) => {
+        setError(t(e.code === e.PERMISSION_DENIED ? "geo.denied" : "geo.unavailable"));
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10_000 },
+    );
+  };
+
+  const newCode = async () => {
+    if (!parcel || !user) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setParcel(await renewParcelCode(parcel.id, user.id));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async () => {
     if (!senderName.trim() || !receiverName.trim()) return setError(t("express.namesRequired"));
     if (senderPhone.replace(/\D/g, "").length < 8 || receiverPhone.replace(/\D/g, "").length < 8) return setError(t("express.phonesRequired"));
-    if (!from.trim() || !to.trim()) return setError(t("express.placesRequired"));
+    if (!from || !to) return setError(t("express.placesRequired"));
     setBusy(true);
     setError(null);
     try {
@@ -86,8 +123,8 @@ export default function ExpressPage() {
         sender_phone: senderPhone.trim(),
         receiver_name: receiverName.trim(),
         receiver_phone: receiverPhone.trim(),
-        pickup: resolve(from),
-        dropoff: resolve(to),
+        pickup: from,
+        dropoff: to,
         size,
         notes: notes.trim() || undefined,
         photo,
@@ -96,7 +133,7 @@ export default function ExpressPage() {
       setParcelId(p.id);
       window.history.replaceState(null, "", `/${locale}/express?id=${p.id}`);
     } catch (e) {
-      setError(e instanceof Error && e.message === "captcha_failed" ? t("auth.errors.captcha_failed") : t("common.networkError"));
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -130,9 +167,25 @@ export default function ExpressPage() {
                 <p className="text-xs font-bold uppercase tracking-wider text-charcoal/55">{t("express.otp")}</p>
                 <p className="mt-1 font-mono text-4xl font-extrabold tracking-[0.3em] text-green">{parcel.otp}</p>
                 <p className="mt-1 text-xs text-charcoal/55">{t("express.otpHint")}</p>
+                {parcel.code_locked && (
+                  <p className="mt-2 text-sm font-semibold text-red-600" role="alert">
+                    {t("express.codeLocked")}
+                  </p>
+                )}
+                <Button variant={parcel.code_locked ? "accent" : "ghost"} size="sm" className="mt-2" onClick={newCode} loading={busy}>
+                  {t("express.newCode")}
+                </Button>
+              </div>
+            )}
+            {error && (
+              <div className="mt-3 text-left">
+                <Alert tone="red">{error}</Alert>
               </div>
             )}
           </Card>
+          {parcel.status === "delivered" && parcel.sender_user_id === user?.id && parcel.provider_id && (
+            <RateCard kind="parcel" id={parcel.id} name={parcel.provider_name ?? "GoBert Express"} rating={parcel.rating} next={`/express?id=${parcel.id}`} />
+          )}
           <Card className="p-4 space-y-3">
             <RouteLine from={parcel.pickup.label} to={parcel.dropoff.label} fromLabel={t("express.from")} toLabel={t("express.to")} />
             <div className="flex justify-between border-t border-grey pt-3 text-sm">
@@ -151,7 +204,8 @@ export default function ExpressPage() {
               setParcelId(null);
               setReceiverName("");
               setReceiverPhone("");
-              setTo("");
+              setTo(null);
+              setError(null);
               window.history.replaceState(null, "", `/${locale}/express`);
             }}
           >
@@ -173,17 +227,9 @@ export default function ExpressPage() {
 
         <Card className="p-5 space-y-4">
           <p className="font-bold">{t("express.route")}</p>
-          <Field label={t("express.from")}>
-            <Input value={from} onChange={(e) => setFrom(e.target.value)} list="gb-places" placeholder={t("express.pickupPlaceholder")} />
-          </Field>
-          <Field label={t("express.to")}>
-            <Input value={to} onChange={(e) => setTo(e.target.value)} list="gb-places" placeholder={t("express.dropoffPlaceholder")} />
-          </Field>
-          <datalist id="gb-places">
-            {BERTOUA_PLACES.map((p) => (
-              <option key={p.key} value={p.label} />
-            ))}
-          </datalist>
+          <PlaceField kind="pickup" label={t("express.from")} value={from} onChange={setFrom} near={near} onUseGps={useMyPosition} gpsBusy={locating} placeholder={t("express.pickupPlaceholder")} />
+          <PlaceField kind="dropoff" label={t("express.to")} value={to} onChange={setTo} near={near} placeholder={t("express.dropoffPlaceholder")} />
+          <p className="text-xs text-charcoal/55">{t("express.placesHint")}</p>
         </Card>
 
         <div className="grid gap-5 sm:grid-cols-2">

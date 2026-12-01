@@ -1,7 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { getPublicProviders } from "@/lib/api";
-import type { PublicProvider } from "@/lib/mock-store";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { getNearbyRiders } from "@/lib/api";
+import type { NearbyRider } from "@/lib/mock-store";
 
 const SERVICE_COLOR: Record<string, string> = {
   moto: "#087C55",
@@ -10,54 +10,59 @@ const SERVICE_COLOR: Record<string, string> = {
   cargo: "#7c3aed",
   rent: "#6b7280",
   logistics: "#0e7490",
+  travel: "#be185d",
+  moving: "#a16207",
 };
 
-export type ProviderMarker = {
-  id: string;
-  lat: number;
-  lng: number;
-  color: string;
-  label: string;
-  size: "sm" | "md";
-  service?: string;
-  kind?: "vehicle";
-  vehicle?: string;
-};
+const REFRESH_MS = 12_000;
 
-/** Approved providers that are online right now, refreshed every 10 s. */
-export function useProviders(_center?: { lat: number; lng: number }) {
-  const [providers, setProviders] = useState<PublicProvider[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+/** Riders online around a point, refreshed while the screen is visible. */
+export function useNearbyRiders(center: { lat: number; lng: number }, radiusM = 15_000) {
+  const [riders, setRiders] = useState<NearbyRider[]>([]);
+  // About 1 km steps: small GPS movements do not trigger new requests.
+  const lat = Math.round(center.lat * 100) / 100;
+  const lng = Math.round(center.lng * 100) / 100;
 
-  const fetchProviders = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
-      setProviders(await getPublicProviders({ online: true }));
-      setError(null);
+      return await getNearbyRiders({ lat, lng }, radiusM);
     } catch {
-      setError("load_failed");
-    } finally {
-      setLoading(false);
+      return null; // offline: keep the last list
     }
-  }, []);
+  }, [lat, lng, radiusM]);
 
   useEffect(() => {
-    void fetchProviders();
-    const id = setInterval(fetchProviders, 10_000);
-    return () => clearInterval(id);
-  }, [fetchProviders]);
+    let cancelled = false;
+    const run = () => {
+      if (document.visibilityState !== "visible") return;
+      void load().then((r) => !cancelled && r && setRiders(r));
+    };
+    setRiders([]);
+    run();
+    const id = setInterval(run, REFRESH_MS);
+    document.addEventListener("visibilitychange", run);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", run);
+    };
+  }, [load]);
 
-  const markers: ProviderMarker[] = providers.map((p) => ({
-    id: p.id,
-    lat: p.last_location.lat,
-    lng: p.last_location.lng,
-    color: SERVICE_COLOR[p.service] ?? "#6b7280",
-    label: p.display_name,
-    size: "md",
-    service: p.service,
-    kind: "vehicle",
-    vehicle: p.vehicle?.type ?? p.service,
-  }));
+  const markers = useMemo(
+    () =>
+      riders.map((r) => ({
+        id: r.id,
+        lat: r.lat,
+        lng: r.lng,
+        color: SERVICE_COLOR[r.service] ?? "#6b7280",
+        label: r.name,
+        size: "md" as const,
+        service: r.service,
+        kind: "vehicle" as const,
+        vehicle: r.vehicle ?? r.service,
+      })),
+    [riders],
+  );
 
-  return { providers, markers, loading, error, retry: fetchProviders, count: providers.length };
+  return { riders, markers };
 }

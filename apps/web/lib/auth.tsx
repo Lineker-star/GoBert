@@ -50,6 +50,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 function friendlyError(message: string | undefined, fallback = "generic"): string {
   if (!message) return fallback;
   const m = message.toLowerCase();
+  if (m.includes("city_required") || m.includes("city required")) return "city_required";
   if (m.includes("captcha")) return "captcha_failed";
   if (m.includes("rate") || m.includes("too many") || m.includes("security purposes")) return "rate_limited";
   if (m.includes("invalid login") || m.includes("invalid credentials")) return "invalid_credentials";

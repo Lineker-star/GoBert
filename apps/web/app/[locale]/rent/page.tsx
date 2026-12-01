@@ -1,10 +1,16 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { BadgeCheck, CalendarDays, CircleCheck, Hourglass, KeyRound, Users, X } from "lucide-react";
+import { BadgeCheck, CalendarDays, CircleCheck, Globe2, Hourglass, KeyRound, MapPin, Users, X } from "lucide-react";
 import AppShell from "@/components/ui/AppShell";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Modal, Toggle, cx } from "@/components/ui/primitives";
 import { VEHICLE_ICON } from "@/components/ui/brand";
+import { MediaImage, Rating } from "@/components/ui/photos";
+import { RateCard } from "@/components/reviews/Reviews";
+import { CityButton } from "@/components/city/CityPicker";
+import { useCity } from "@/lib/city";
+import { useErrorText } from "@/lib/errors";
 import { useAuth } from "@/lib/auth";
 import { ApiError, createRentalRequest, getRentalRequest, getRentals } from "@/lib/api";
 import type { RentalRequest, RentalVehicle } from "@/lib/mock-store";
@@ -22,8 +28,13 @@ export default function RentPage() {
   const t = useTranslations();
   const locale = useLocale();
   const { session, user, profile, signInAnonymous } = useAuth();
+  const errorText = useErrorText();
+  const { city, chooseCity } = useCity();
+  const [allCities, setAllCities] = useState(false);
   const [vehicles, setVehicles] = useState<RentalVehicle[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
   const [type, setType] = useState<(typeof TYPES)[number]>("all");
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
   const [selected, setSelected] = useState<RentalVehicle | null>(null);
@@ -38,11 +49,34 @@ export default function RentPage() {
 
   useEffect(() => {
     setProviderFilter(new URLSearchParams(window.location.search).get("provider"));
-    getRentals()
-      .then(setVehicles)
-      .catch(() => setVehicles([]))
-      .finally(() => setLoading(false));
+    setReady(true);
   }, []);
+
+  // One company's fleet is shown whatever the town.
+  const cityName = allCities || providerFilter ? null : city.name;
+  const load = useCallback(() => {
+    let current = true;
+    setLoading(true);
+    setFailed(false);
+    getRentals({ city: cityName, provider: providerFilter })
+      .then((v) => current && setVehicles(v))
+      .catch(() => {
+        if (!current) return;
+        setVehicles([]);
+        setFailed(true);
+      })
+      .finally(() => current && setLoading(false));
+    return () => {
+      current = false;
+    };
+  }, [cityName, providerFilter]);
+  useEffect(() => (ready ? load() : undefined), [ready, load]);
+
+  const pickCity = (choice: string) => {
+    setProviderFilter(null);
+    setAllCities(choice === "all");
+    if (choice !== "all") chooseCity(choice === "auto" ? null : choice);
+  };
 
   useEffect(() => {
     if (profile) {
@@ -98,7 +132,7 @@ export default function RentPage() {
       setRequest(r);
       setSelected(null);
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? t("rent.unavailable") : e instanceof Error && e.message === "captcha_failed" ? t("auth.errors.captcha_failed") : t("common.networkError"));
+      setError(e instanceof ApiError && e.status === 409 ? t("rent.unavailable") : errorText(e));
     } finally {
       setBusy(false);
     }
@@ -135,6 +169,9 @@ export default function RentPage() {
               <span>{formatXAF(request.deposit_xaf, locale)}</span>
             </div>
           </div>
+          {request.status === "completed" && (
+            <RateCard kind="rental" id={request.id} name={request.provider_name ?? request.vehicle_label} rating={request.rating} next="/trips?tab=rentals" className="mt-5" />
+          )}
           <div className="mt-5 grid grid-cols-2 gap-2">
             <Button variant="outline" onClick={() => setRequest(null)}>
               {t("rent.newRequest")}
@@ -154,6 +191,8 @@ export default function RentPage() {
           <p className="relative text-2xl font-extrabold text-white">{t("rent.headline")}</p>
           <p className="relative mt-1 max-w-lg text-sm text-white/75">{t("rent.subtitle")}</p>
         </div>
+
+        <CityButton value={cityName ? city : null} onPick={pickCity} allowAll />
 
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4">
           {TYPES.map((ty) => (
@@ -182,9 +221,30 @@ export default function RentPage() {
               <div key={i} className="h-56 rounded-3xl bg-white animate-shimmer" />
             ))}
           </div>
+        ) : failed ? (
+          <Alert
+            tone="orange"
+            action={
+              <Button size="sm" variant="outline" onClick={() => load()}>
+                {t("common.retry")}
+              </Button>
+            }
+          >
+            {t("common.networkError")}
+          </Alert>
         ) : list.length === 0 ? (
           <Card>
-            <EmptyState icon={<KeyRound className="w-6 h-6" />} title={t("rent.empty")} />
+            <EmptyState
+              icon={<KeyRound className="w-6 h-6" />}
+              title={cityName ? t("rent.emptyCity", { city: cityName }) : t("rent.empty")}
+              action={
+                cityName ? (
+                  <Button variant="outline" onClick={() => setAllCities(true)}>
+                    <Globe2 className="h-4 w-4" /> {t("directory.seeAllCities")}
+                  </Button>
+                ) : undefined
+              }
+            />
           </Card>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -192,13 +252,14 @@ export default function RentPage() {
               const Icon = VEHICLE_ICON[v.type] ?? KeyRound;
               return (
                 <Card key={v.id} className="overflow-hidden flex flex-col">
-                  <div className="relative flex h-32 items-center justify-center bg-gradient-to-br from-ivory to-grey/60">
-                    {v.photo ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={v.photo} alt="" className="h-full w-full object-cover" loading="lazy" />
-                    ) : (
-                      <Icon className="h-16 w-16 text-green/70" />
-                    )}
+                  <div className="relative flex h-44 items-center justify-center bg-gradient-to-br from-ivory to-grey/60">
+                    <MediaImage
+                      path={v.photo}
+                      size="thumb"
+                      className="h-full w-full object-cover"
+                      alt={`${v.brand} ${v.model}`}
+                      fallback={<Icon className="h-16 w-16 text-green/70" />}
+                    />
                     <Badge tone="forest" className="absolute left-3 top-3">
                       {t(`rentalTypes.${v.type}`)}
                     </Badge>
@@ -207,9 +268,17 @@ export default function RentPage() {
                     <p className="font-extrabold">
                       {v.brand} {v.model}
                     </p>
-                    <p className="flex items-center gap-1 text-xs text-charcoal/55">
-                      <BadgeCheck className="w-3.5 h-3.5 text-green" /> {v.provider_name}
-                    </p>
+                    <div className="mt-0.5 flex items-center justify-between gap-2">
+                      <Link href={`/${locale}/providers/${v.provider_id}`} className="flex min-w-0 items-center gap-1 text-xs text-charcoal/65 hover:text-green">
+                        <BadgeCheck className="w-3.5 h-3.5 shrink-0 text-green" /> <span className="truncate">{v.provider_name}</span>
+                      </Link>
+                      <Rating avg={v.rating_avg ?? 0} count={v.rating_count ?? 0} className="shrink-0" />
+                    </div>
+                    {v.city && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-charcoal/60">
+                        <MapPin className="h-3.5 w-3.5 text-green" /> {v.city}
+                      </p>
+                    )}
                     <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold text-charcoal/65">
                       {v.seats && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-ivory px-2 py-0.5">

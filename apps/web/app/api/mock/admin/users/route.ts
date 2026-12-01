@@ -6,6 +6,7 @@ export async function GET(req: NextRequest) {
   const role = (req.nextUrl.searchParams.get("role") || undefined) as UserRole | undefined;
   return json(
     listUsers(role)
+      .filter((u) => !req.nextUrl.searchParams.get("city") || u.city === req.nextUrl.searchParams.get("city"))
       .slice()
       .reverse()
       .map((u) => {

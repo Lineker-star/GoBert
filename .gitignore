@@ -8,6 +8,7 @@ node_modules/
 .mock-data/
 .next-preview/
 .next-mock/
+.next-demo/
 .next-build/
 
 # Supabase personal access token for the GoBert account (never commit)

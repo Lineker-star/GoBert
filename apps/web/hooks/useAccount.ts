@@ -23,7 +23,7 @@ export function useAccount(userId: string | null | undefined, pollMs = 0) {
   useEffect(() => {
     void refresh();
     if (!pollMs) return;
-    const id = setInterval(refresh, pollMs);
+    const id = setInterval(() => document.visibilityState === "visible" && void refresh(), pollMs);
     return () => clearInterval(id);
   }, [refresh, pollMs]);
 
@@ -46,9 +46,16 @@ export function usePolling<T>(loader: (() => Promise<T>) | null, ms: number, ini
   }, [loader]);
   useEffect(() => {
     if (!loader) return;
+    const tick = () => {
+      if (document.visibilityState === "visible") void run();
+    };
     void run();
-    const id = setInterval(run, ms);
-    return () => clearInterval(id);
+    const id = setInterval(tick, ms);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [run, ms, loader]);
   return { value, loaded, refresh: run };
 }

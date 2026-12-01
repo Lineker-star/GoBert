@@ -1,9 +1,11 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Building2, ChevronRight, Search } from "lucide-react";
+import { ChevronRight, ImageIcon, Search } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
-import { Card, Initials, PageTitle, Pill, SERVICE_LABEL, StatusBadge, VEHICLE_LABEL, BUSINESS_LABEL, STATUS_LABEL, KIND_LABEL, dt } from "@/components/ui";
+import { ProviderAvatar } from "@/components/Photos";
+import { CityFilter } from "@/components/CityFilter";
+import { Card, PageTitle, Pill, SERVICE_LABEL, StatusBadge, VEHICLE_LABEL, BUSINESS_LABEL, STATUS_LABEL, KIND_LABEL, dt } from "@/components/ui";
 import ExportButton from "@/components/ExportButton";
 import { DemoBadge, VisibilityBadge, VisibilityButton, canToggle, isShown } from "@/components/Visibility";
 import { getQueue, type Provider } from "@/lib/admin-api";
@@ -15,7 +17,11 @@ const STATUSES = [
   { key: "approved", label: "Approuvés" },
   { key: "rejected", label: "Rejetés" },
   { key: "suspended", label: "Suspendus" },
+  { key: "media", label: "Photos à valider" },
 ];
+
+const fetchList = (status: string, kind: string, city: string) =>
+  getQueue(status === "media" ? undefined : status || undefined, kind || undefined, city || undefined, status === "media");
 const KINDS = [
   { key: "", label: "Riders & prestataires" },
   { key: "rider", label: "Riders" },
@@ -32,6 +38,7 @@ const VISIBILITY = [
 export default function ProvidersPage() {
   const [status, setStatus] = useState("pending");
   const [kind, setKind] = useState("");
+  const [city, setCity] = useState("");
   const [query, setQuery] = useState("");
   const [list, setList] = useState<Provider[] | null>(null);
   const [visibility, setVisibilityFilter] = useState("");
@@ -40,6 +47,7 @@ export default function ProvidersPage() {
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
+    if (q.has("city")) setCity(q.get("city") ?? "");
     if (q.has("status")) setStatus(q.get("status") ?? "");
     if (q.has("kind")) {
       setKind(q.get("kind") ?? "");
@@ -51,11 +59,11 @@ export default function ProvidersPage() {
   useEffect(() => {
     let current = true;
     setList(null);
-    getQueue(status || undefined, kind || undefined).then((l) => current && setList(l));
+    fetchList(status, kind, city).then((l) => current && setList(l));
     return () => {
       current = false;
     };
-  }, [status, kind]);
+  }, [status, kind, city]);
 
   // The demo panel always covers every demo profile, whatever the filters.
   const loadDemo = useCallback(() => getQueue().then((all) => setDemo(all.filter((p) => p.is_demo && canToggle(p)))), []);
@@ -66,7 +74,7 @@ export default function ProvidersPage() {
   const onVisibility = (text: string, ok: boolean) => {
     setMessage({ text, ok });
     void loadDemo();
-    void getQueue(status || undefined, kind || undefined).then(setList);
+    void fetchList(status, kind, city).then(setList);
   };
   const demoPublic = demo.filter((p) => isShown(p) && p.verification_status === "approved").length;
 
@@ -154,11 +162,12 @@ export default function ProvidersPage() {
             {s.label}
           </button>
         ))}
+        <CityFilter value={city} onChange={setCity} className="sm:ml-auto" />
         <select
           value={visibility}
           onChange={(e) => setVisibilityFilter(e.target.value)}
           aria-label="Visibilité"
-          className="h-10 rounded-xl border border-grey bg-white px-3 text-sm font-semibold sm:ml-auto"
+          className="h-10 rounded-xl border border-grey bg-white px-3 text-sm font-semibold"
         >
           {VISIBILITY.map((v) => (
             <option key={v.key} value={v.key}>
@@ -204,16 +213,15 @@ export default function ProvidersPage() {
                 <tr key={p.id} className="border-t border-grey/60 hover:bg-ivory/50">
                   <td className="px-4 py-3">
                     <Link href={`/providers/${p.id}`} className="flex items-center gap-3">
-                      {p.kind === "business" ? (
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-forest text-white">
-                          <Building2 className="w-4 h-4" />
-                        </span>
-                      ) : (
-                        <Initials name={p.display_name} />
-                      )}
+                      <ProviderAvatar provider={p} />
                       <span>
                         <span className="flex items-center gap-2 font-semibold">
                           {p.display_name} {p.is_demo && <DemoBadge />}
+                          {p.pending_media && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-orange/15 px-2 py-0.5 text-[11px] font-bold text-[#B25E0B]">
+                              <ImageIcon className="h-3 w-3" /> Photos à valider
+                            </span>
+                          )}
                         </span>
                         <span className="block text-xs text-charcoal/50">
                           {p.phone} · {p.city}

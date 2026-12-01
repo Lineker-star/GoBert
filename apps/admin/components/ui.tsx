@@ -24,6 +24,14 @@ export const STATUS_LABEL: Record<string, string> = {
   delivered: "Livré",
   show: "Affiché",
   hide: "Masqué",
+  media_submit: "Photos envoyées",
+  media_approve: "Photos validées",
+  media_reject: "Photos refusées",
+  media_edit: "Photos modifiées",
+  create: "Créé",
+  create_approved: "Créé et validé",
+  edit: "Modifié",
+  submit: "Dossier envoyé",
 };
 
 const TONE: Record<string, string> = {
@@ -107,9 +115,9 @@ export const dt = (iso: string | null | undefined, time = true) =>
 
 export const KIND_LABEL: Record<string, string> = { rider: "Rider", business: "Prestataire" };
 export const ROLE_LABEL: Record<string, string> = { customer: "Client", rider: "Rider", business: "Prestataire" };
-export const SERVICE_LABEL: Record<string, string> = { moto: "Moto", ride: "Ride", express: "Express", cargo: "Cargo", rent: "Location", logistics: "Logistique" };
+export const SERVICE_LABEL: Record<string, string> = { moto: "Moto", ride: "Ride", express: "Express", cargo: "Cargo", rent: "Location", logistics: "Logistique", travel: "Voyage", moving: "Déménagement" };
 export const VEHICLE_LABEL: Record<string, string> = { moto: "Moto", taxi: "Taxi", tricycle: "Tricycle", truck: "Camion", car: "Voiture", van: "Minibus" };
-export const BUSINESS_LABEL: Record<string, string> = { delivery: "Livraison", car_rental: "Location de véhicules", logistics: "Logistique", other: "Autre transport" };
+export const BUSINESS_LABEL: Record<string, string> = { delivery: "Livraison", car_rental: "Location de véhicules", logistics: "Logistique", travel_agency: "Agence de voyage", moving: "Déménagement", other: "Autre transport" };
 export const DOC_LABEL: Record<string, string> = {
   id_card: "CNI",
   license: "Permis de conduire",

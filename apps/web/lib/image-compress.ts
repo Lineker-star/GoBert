@@ -16,6 +16,9 @@ export async function compressImage(
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d")!;
+  // Transparent logos would turn black in a JPEG.
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bitmap, 0, 0, width, height);
 
   let quality = 0.8;
@@ -36,6 +39,17 @@ export async function compressImage(
 
   const size = Math.round((dataUrl.length * 3) / 4); // base64 -> bytes
   return { dataUrl, size, width, height };
+}
+
+/**
+ * Decodes an image locally. (Not with fetch(): the Content-Security-Policy rightly blocks
+ * fetch("data:…"), which used to make every document upload fail.)
+ */
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const [head, data] = dataUrl.split(",", 2);
+  const type = /^data:([^;,]+)/.exec(head)?.[1] ?? "image/jpeg";
+  const bytes = Uint8Array.from(atob(data ?? ""), (c) => c.charCodeAt(0));
+  return new Blob([bytes], { type });
 }
 
 export function formatBytes(bytes: number): string {

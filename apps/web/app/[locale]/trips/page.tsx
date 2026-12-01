@@ -6,6 +6,7 @@ import { CalendarDays, ChevronRight, KeyRound, Package, Star } from "lucide-reac
 import AppShell, { RequireAuth } from "@/components/ui/AppShell";
 import { Badge, Button, Card, EmptyState, STATUS_TONE, cx } from "@/components/ui/primitives";
 import { ServiceIcon } from "@/components/ui/brand";
+import { RateCard, Stars } from "@/components/reviews/Reviews";
 import { useAuth } from "@/lib/auth";
 import { useAccount, usePolling } from "@/hooks/useAccount";
 import { cancelRental, getCustomerRentals, getPassengerBookings, getProviderBookings, getSenderParcels } from "@/lib/api";
@@ -105,8 +106,12 @@ function CustomerTrips() {
                       <p className="text-xs text-charcoal/45">
                         {formatDate(b.created_at, locale, true)}
                         {b.provider ? ` · ${b.provider.display_name}` : ""}
-                        {b.rating ? ` · ${b.rating}★` : ""}
                       </p>
+                      {b.rating ? (
+                        <Stars value={b.rating} className="!h-3.5 !w-3.5" />
+                      ) : b.status === "completed" ? (
+                        <p className="text-xs font-bold text-[#B25E0B]">{t("reviews.toRate")}</p>
+                      ) : null}
                     </div>
                     <div className="text-right">
                       <p className="text-sm font-extrabold">{formatXAF(b.fare_final_xaf ?? b.fare_estimate_xaf, locale)}</p>
@@ -145,6 +150,14 @@ function CustomerTrips() {
                       <Badge tone={STATUS_TONE[r.status] ?? "grey"}>{t(`status.${r.status}`)}</Badge>
                     </div>
                   </div>
+                  {r.provider_name && (
+                    <Link href={`/${locale}/providers/${r.provider_id}`} className="text-xs font-semibold text-green hover:underline">
+                      {r.provider_name}
+                    </Link>
+                  )}
+                  {r.status === "completed" && (
+                    <RateCard kind="rental" id={r.id} name={r.provider_name ?? r.vehicle_label} rating={r.rating} next="/trips?tab=rentals" className="mt-3" onRated={() => void rentals.refresh()} />
+                  )}
                   {(r.status === "requested" || r.status === "confirmed") && (
                     <Button variant="ghost" size="sm" className="mt-2 !px-0 text-red-600" loading={busy === r.id} onClick={() => cancel(r.id)}>
                       {t("trips.cancelRental")}
@@ -179,6 +192,11 @@ function CustomerTrips() {
                         {p.pickup.label} → {p.dropoff.label}
                       </p>
                       <p className="text-xs text-charcoal/45">{formatDate(p.created_at, locale, true)}</p>
+                      {p.rating ? (
+                        <Stars value={p.rating} className="!h-3.5 !w-3.5" />
+                      ) : p.status === "delivered" && p.provider_id ? (
+                        <p className="text-xs font-bold text-[#B25E0B]">{t("reviews.toRate")}</p>
+                      ) : null}
                     </div>
                     <div className="text-right">
                       <p className="text-sm font-extrabold">{formatXAF(p.fare_xaf, locale)}</p>

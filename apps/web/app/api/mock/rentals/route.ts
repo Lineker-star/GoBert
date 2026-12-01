@@ -3,8 +3,9 @@ import { getRentals, createRentalRequest } from "@/lib/mock-store";
 import { json, bad, body } from "@/lib/api-helpers";
 
 /** Public catalogue — only available vehicles of approved businesses. */
-export async function GET() {
-  return json(getRentals());
+export async function GET(req: NextRequest) {
+  const sp = req.nextUrl.searchParams;
+  return json(getRentals({ city: sp.get("city") || null, provider: sp.get("provider") || null }));
 }
 
 export async function POST(req: NextRequest) {

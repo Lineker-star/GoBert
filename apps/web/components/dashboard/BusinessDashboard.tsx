@@ -5,6 +5,7 @@ import { Banknote, BadgeCheck, CalendarDays, ClipboardList, Eye, EyeOff, KeyRoun
 import { useAuth } from "@/lib/auth";
 import { useAccount, usePolling } from "@/hooks/useAccount";
 import {
+  ApiError,
   addFleetVehicle,
   getProviderParcels,
   getProviderRentals,
@@ -17,6 +18,9 @@ import type { FleetInput, MockProvider, RentalVehicle } from "@/lib/mock-store";
 import { formatDate, formatXAF, whatsappLink } from "@/lib/format";
 import { Alert, Badge, Button, Card, EmptyState, Modal, PageLoader, STATUS_TONE, SectionTitle, Stat, cx } from "@/components/ui/primitives";
 import { ServiceIcon, VEHICLE_ICON } from "@/components/ui/brand";
+import { MediaImage, PhotoUploader, Rating } from "@/components/ui/photos";
+import { ProviderReviews } from "@/components/reviews/Reviews";
+import { MediaEditor } from "./MediaEditor";
 import { VerificationPanel } from "./VerificationPanel";
 import { ExpressJobs } from "./RiderDashboard";
 import { EMPTY_FLEET, FleetForm } from "./FleetForm";
@@ -55,6 +59,12 @@ export default function BusinessDashboard() {
       <Heading name={provider.display_name} approved={approved} />
       {!approved && <VerificationPanel provider={provider} onEdit={canEdit ? () => (window.location.href = `/${locale}/onboard`) : undefined} />}
       <BusinessWorkspace provider={provider} fleet={account?.fleet ?? []} approved={approved} onChange={refresh} />
+      {approved && (
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <MediaEditor provider={provider} onChange={refresh} />
+          <ProviderReviews providerId={provider.id} />
+        </div>
+      )}
     </div>
   );
 }
@@ -101,9 +111,16 @@ function BusinessWorkspace({ provider, fleet, approved, onChange }: { provider: 
     [requests, parcels, provider.id],
   );
 
+  const [actionError, setActionError] = useState<string | null>(null);
+
   const act = async (id: string, fn: () => Promise<unknown>) => {
     setBusy(id);
-    await fn().catch(() => undefined);
+    setActionError(null);
+    const r = await fn().catch((e) => (e instanceof ApiError ? e : new Error("network")));
+    if (r instanceof Error) {
+      const msg = r instanceof ApiError ? String(r.payload.error ?? "") : "";
+      setActionError(t(/confirmed rental/.test(msg) ? "fleet.hasRental" : /unavailable/.test(msg) ? "dashboard.business.datesTaken" : "common.networkError"));
+    } else if (r && typeof r === "object" && "ok" in r && !r.ok) setActionError(t("dashboard.business.notPossible"));
     setBusy(null);
     void refreshRequests();
     onChange();
@@ -150,8 +167,10 @@ function BusinessWorkspace({ provider, fleet, approved, onChange }: { provider: 
             <ServiceIcon service={s} className="w-3.5 h-3.5" /> {t(`services.${s}.name`)}
           </Badge>
         ))}
+        <Rating avg={provider.rating_avg} count={provider.rating_count} className="ml-auto" />
       </Card>
 
+      {actionError && <Alert tone="red">{actionError}</Alert>}
       <div className="flex gap-2 overflow-x-auto pb-1" role="tablist">
         {tabs.map(({ key, label, icon: Icon, count }) => (
           <button
@@ -259,9 +278,17 @@ function BusinessWorkspace({ provider, fleet, approved, onChange }: { provider: 
                 return (
                   <Card key={v.id} className={cx("p-4", !v.available && "opacity-70")}>
                     <div className="flex items-start gap-3">
-                      <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-green/10 text-green">
-                        <Icon className="w-6 h-6" />
-                      </span>
+                      <MediaImage
+                        path={v.photo}
+                        size="thumb"
+                        className="h-16 w-24 rounded-2xl object-cover"
+                        alt={`${v.brand} ${v.model}`}
+                        fallback={
+                          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-green/10 text-green">
+                            <Icon className="w-6 h-6" />
+                          </span>
+                        }
+                      />
                       <div className="min-w-0 flex-1">
                         <p className="font-bold truncate">
                           {v.brand} {v.model}
@@ -275,6 +302,18 @@ function BusinessWorkspace({ provider, fleet, approved, onChange }: { provider: 
                       </div>
                       <Badge tone={v.available && approved ? "green" : "grey"}>{v.available ? (approved ? t("fleet.listed") : t("fleet.awaiting")) : t("fleet.hidden")}</Badge>
                     </div>
+                    {!v.photo && (
+                      <div className="mt-3">
+                        <PhotoUploader
+                          userId={profile!.id}
+                          kind="fleet"
+                          max={1}
+                          label={t("photos.fleet")}
+                          value={[]}
+                          onChange={(l) => l[0] && void act(v.id + "p", () => updateFleetVehicle(provider.id, profile!.id, v.id, { photo: l[0] }))}
+                        />
+                      </div>
+                    )}
                     <div className="mt-3 flex gap-2">
                       <Button
                         variant="outline"

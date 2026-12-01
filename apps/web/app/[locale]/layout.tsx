@@ -4,6 +4,7 @@ import { getMessages } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Plus_Jakarta_Sans, Inter } from "next/font/google";
 import { AuthProvider } from "@/lib/auth";
+import { CityProvider } from "@/lib/city";
 import ServiceWorkerRegistrar from "@/components/ServiceWorkerRegistrar";
 import OfflineBanner from "@/components/home/OfflineBanner";
 import "../globals.css";
@@ -27,15 +28,15 @@ export const viewport: Viewport = {
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
   const fr = locale !== "en";
-  const title = fr ? "GoBert — Mobilité à Bertoua" : "GoBert — Mobility in Bertoua";
+  const title = fr ? "GoBert — Transport et logistique au Cameroun" : "GoBert — Transport and logistics in Cameroon";
   const description = fr
-    ? "Motos, taxis, tricycles, camions, location de véhicules et livraison express à Bertoua et dans l'Est du Cameroun. Prestataires vérifiés."
-    : "Motorbikes, taxis, tricycles, trucks, vehicle rental and express delivery in Bertoua and East Cameroon. Verified providers.";
+    ? "Motos, taxis, tricycles, camions, location de véhicules et livraison express dans les villes du Cameroun. Prestataires vérifiés."
+    : "Motorbikes, taxis, tricycles, trucks, vehicle rental and express delivery in towns across Cameroon. Verified providers.";
   return {
-    metadataBase: new URL("https://gobert.cm"),
+    metadataBase: new URL("https://gobert.online"),
     title: { template: "%s | GoBert", default: title },
     description,
-    keywords: ["GoBert", "Bertoua", "moto", "taxi", "transport", "Cameroun", "livraison", "location"],
+    keywords: ["GoBert", "Cameroun", "Yaoundé", "Douala", "Bertoua", "moto", "taxi", "transport", "livraison", "location"],
     applicationName: "GoBert",
     alternates: { languages: { fr: "/fr", en: "/en" } },
     openGraph: {
@@ -69,8 +70,10 @@ export default async function LocaleLayout({ children, params }: { children: Rea
         <NextIntlClientProvider messages={messages}>
           <ServiceWorkerRegistrar />
           <AuthProvider>
-            <OfflineBanner />
-            {children}
+            <CityProvider>
+              <OfflineBanner />
+              {children}
+            </CityProvider>
           </AuthProvider>
         </NextIntlClientProvider>
       </body>

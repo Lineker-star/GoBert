@@ -5,8 +5,11 @@
 // Never import runtime values from this file in client components; use the
 // client API wrappers in lib/*-api.ts instead. `import type` is fine.
 
+import { randomInt } from "node:crypto";
 import { loadPersisted, persist } from "./mock-persist";
-import { RIDER_SERVICES, PRIMARY_SERVICE, BUSINESS_PRIMARY, RIDER_DOCS, BUSINESS_DOCS } from "./domain";
+import { RIDER_SERVICES, PRIMARY_SERVICE, BUSINESS_PRIMARY, RIDER_DOCS, BUSINESS_DOCS, DISPATCH_RADIUS } from "./domain";
+import { BUILT_IN_CITIES, findCity, inServiceArea, nearestCity, plain, type City } from "./cities";
+import { MAX_PHOTOS } from "./media";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -15,8 +18,8 @@ import { RIDER_SERVICES, PRIMARY_SERVICE, BUSINESS_PRIMARY, RIDER_DOCS, BUSINESS
 export type UserRole = "customer" | "rider" | "business" | "admin";
 export type ProviderKind = "rider" | "business";
 export type VehicleType = "moto" | "taxi" | "tricycle" | "truck" | "car_rental";
-export type ServiceKey = "moto" | "ride" | "express" | "cargo" | "rent" | "logistics";
-export type BusinessType = "delivery" | "car_rental" | "logistics" | "other";
+export type ServiceKey = "moto" | "ride" | "express" | "cargo" | "rent" | "logistics" | "travel" | "moving";
+export type BusinessType = "delivery" | "car_rental" | "logistics" | "travel_agency" | "moving" | "other";
 export type PaymentMethod = "cash" | "mtn_momo" | "orange_money";
 export type ProviderStatus = "pending" | "approved" | "rejected" | "changes_requested" | "suspended";
 
@@ -93,7 +96,12 @@ export type MockProvider = {
   vehicle: MockVehicle | null;
   business: BusinessInfo | null;
   schedule: Schedule;
+  /** Profile photo or logo. */
   photo: string | null;
+  /** Vehicle / service photos. */
+  photos: string[];
+  /** New photos of an approved provider, waiting for an admin. */
+  pending_media?: { photo: string | null; photos: string[]; at: string } | null;
   /** Ownerless profiles only: false hides the profile from customers (missing = visible). */
   is_visible?: boolean;
   /** Invented sample profile. */
@@ -101,9 +109,11 @@ export type MockProvider = {
 };
 
 /** What customers (and anonymous visitors) may see about a provider. */
-export type PublicProvider = Omit<MockProvider, "phone" | "whatsapp" | "owner_user_id" | "review_note" | "earnings_xaf"> & {
+export type PublicProvider = Omit<MockProvider, "phone" | "whatsapp" | "owner_user_id" | "review_note" | "earnings_xaf" | "pending_media"> & {
   phone: string | null;
   whatsapp: string | null;
+  /** Distance from the searched position, when known. */
+  distance_m?: number | null;
 };
 
 export type BookingStatus =
@@ -140,6 +150,70 @@ export type MockBooking = {
   completed_at: string | null;
   rating: number | null;
   rating_comment: string | null;
+  city?: string | null;
+  /** Rider the customer asked for (has the request first for 45 seconds). */
+  requested_provider?: string | null;
+  requested_provider_name?: string | null;
+  /** Rider view: this request was made to you, and how far the pickup is. */
+  direct?: boolean;
+  pickup_distance_m?: number;
+};
+
+export type TransactionKind = "trip" | "rental" | "parcel";
+
+export type Review = {
+  id: string;
+  kind: TransactionKind;
+  ref_id: string;
+  provider_id: string;
+  author_id: string;
+  author: string;
+  stars: number;
+  comment: string | null;
+  hidden: boolean;
+  hidden_reason: string | null;
+  at: string;
+};
+
+export type PublicReviews = {
+  total: number;
+  average: number;
+  breakdown: Record<string, number>;
+  items: { stars: number; comment: string | null; author: string; kind: TransactionKind; at: string }[];
+};
+
+export type PendingReview = {
+  kind: TransactionKind;
+  id: string;
+  provider_id: string;
+  provider_name: string;
+  photo: string | null;
+  label: string | null;
+  at: string;
+};
+
+export type NearbyRider = {
+  id: string;
+  name: string;
+  service: ServiceKey;
+  services: ServiceKey[];
+  vehicle: VehicleType | null;
+  photo: string | null;
+  rating_avg: number;
+  rating_count: number;
+  lat: number;
+  lng: number;
+};
+
+export type ProviderSearch = {
+  city?: string | null;
+  service?: ServiceKey | null;
+  kind?: ProviderKind | null;
+  query?: string;
+  online?: boolean;
+  near?: { lat: number; lng: number } | null;
+  limit?: number;
+  offset?: number;
 };
 
 export type RegistrationDocument = {
@@ -182,7 +256,10 @@ export type RegistrationData = {
   year?: number;
   seats?: number;
   payload_kg?: number;
-  vehicle_photo?: string | null;
+  /** Required: photo of the rider, or the company's logo. */
+  profile_photo?: string | null;
+  /** Required, at least one: the vehicle, the fleet or the service. */
+  photos?: string[];
   // business
   business_name?: string;
   business_type?: BusinessType;
@@ -228,7 +305,12 @@ export type NotificationKind =
   | "rental_confirmed"
   | "rental_declined"
   | "parcel_accepted"
-  | "parcel_delivered";
+  | "parcel_delivered"
+  | "parcel_code_locked"
+  | "rate_request"
+  | "review_received"
+  | "media_approved"
+  | "media_rejected";
 
 export type MockNotification = {
   id: string;
@@ -258,14 +340,21 @@ export type RentalVehicle = {
   with_driver: boolean;
   deposit_xaf: number;
   available: boolean;
+  city?: string;
+  provider_photo?: string | null;
+  rating_avg?: number;
+  rating_count?: number;
 };
 
 export type RentalStatus = "requested" | "confirmed" | "declined" | "active" | "completed" | "cancelled";
 
 export type RentalRequest = {
   id: string;
-  vehicle_id: string;
+  /** null once the owner has removed the vehicle */
+  vehicle_id: string | null;
   vehicle_label: string;
+  rating?: number | null;
+  provider_name?: string | null;
   provider_id: string;
   customer_user_id: string | null;
   customer_name: string;
@@ -297,6 +386,12 @@ export type ExpressParcel = {
   photo: string | null;
   fare_xaf: number;
   otp: string;
+  /** Too many wrong codes: the sender must create a new one. */
+  code_locked?: boolean;
+  otp_attempts?: number;
+  city?: string | null;
+  rating?: number | null;
+  provider_name?: string | null;
   status: ParcelStatus;
   provider_id: string | null;
   created_at: string;
@@ -323,10 +418,12 @@ type MockState = {
   rentalRequests: RentalRequest[];
   parcels: ExpressParcel[];
   notifications: MockNotification[];
+  reviews: Review[];
+  cities: (City & { is_active: boolean })[];
   aiSettings: AISettings;
 };
 
-const STATE_VERSION = 3;
+const STATE_VERSION = 4;
 
 // ---------------------------------------------------------------------------
 // Constants & helpers
@@ -388,6 +485,19 @@ const VEHICLE_INFO: Record<VehicleType, { brand: string; model: string; color: s
 };
 const QUARTERS = ["Centre", "Mokolo", "Tigaza", "Enia", "Nkolbikon", "Ndemba", "Kpokolota", "Monou"];
 
+/** Drawn placeholder pictures, so the demo works offline and never passes for real photos. */
+function demoPicture(color: string, text: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><rect width="800" height="500" fill="${color}"/><circle cx="640" cy="90" r="150" fill="#fff" opacity=".12"/><text x="400" y="300" font-size="170" text-anchor="middle" fill="#fff">${text}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+const DEMO_VEHICLE_PHOTO: Record<VehicleType, string> = {
+  moto: demoPicture("#087C55", "🏍️"),
+  taxi: demoPicture("#F28C28", "🚕"),
+  tricycle: demoPicture("#0e7490", "🛺"),
+  truck: demoPicture("#123D32", "🚚"),
+  car_rental: demoPicture("#6b7280", "🚗"),
+};
+
 function seedRiders(): MockProvider[] {
   return NAMES.map((name, idx) => {
     const i = idx + 1;
@@ -441,6 +551,7 @@ function seedRiders(): MockProvider[] {
       business: null,
       schedule: i % 4 === 0 ? { days: [0, 1, 2, 3, 4, 5, 6], start: "00:00", end: "23:59", is_24h: true } : DEFAULT_SCHEDULE,
       photo: `https://i.pravatar.cc/150?img=${(i % 60) + 1}`,
+      photos: [DEMO_VEHICLE_PHOTO[type]],
     };
   });
 }
@@ -492,7 +603,8 @@ function seedBusinesses(): MockProvider[] {
       description: d.bio,
     },
     schedule: DEFAULT_SCHEDULE,
-    photo: null,
+    photo: demoPicture("#123D32", d.name.charAt(0)),
+    photos: [DEMO_VEHICLE_PHOTO.car_rental],
   }));
 }
 
@@ -539,10 +651,12 @@ function initialState(): MockState {
     rentalRequests: [],
     parcels: [],
     notifications: [],
+    reviews: [],
+    cities: BUILT_IN_CITIES.map((c) => ({ ...c, is_active: true })),
     aiSettings: {
       enabled: true,
       model: "claude-sonnet-5-5",
-      system_prompt: "You are the GoBert assistant, a helpful mobility assistant for Bertoua, Cameroon.",
+      system_prompt: "You are the GoBert assistant, a helpful mobility assistant for Cameroon.",
       rate_limit: 20,
       usage: { requests: 0, input_tokens: 0, output_tokens: 0 },
     },
@@ -634,6 +748,7 @@ export function updateUser(
   if (u.provider_id) {
     const p = getProvider(u.provider_id);
     if (p && p.kind === "rider" && patch.full_name?.trim()) p.display_name = patch.full_name.trim();
+    if (p && patch.city?.trim()) p.city = patch.city.trim();
   }
   save();
   return u;
@@ -684,6 +799,8 @@ export function setVisibility(ids: string[], visible: boolean): number {
   return n;
 }
 
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
 export function toPublicProvider(p: MockProvider): PublicProvider {
   const { phone, whatsapp } = p;
   const rest = { ...p } as Partial<MockProvider>;
@@ -692,8 +809,12 @@ export function toPublicProvider(p: MockProvider): PublicProvider {
   delete rest.earnings_xaf;
   delete rest.is_visible;
   delete rest.is_demo;
+  delete rest.pending_media;
   return {
-    ...(rest as Omit<MockProvider, "owner_user_id" | "review_note" | "earnings_xaf">),
+    ...(rest as Omit<MockProvider, "owner_user_id" | "review_note" | "earnings_xaf" | "pending_media">),
+    business: p.business ? ({ ...p.business, tax_id: undefined, registration_number: undefined } as unknown as BusinessInfo) : null,
+    // Approximate position (about 100 m); customers follow the exact one only during their trip.
+    last_location: { lat: round3(p.last_location.lat), lng: round3(p.last_location.lng) },
     // Phone numbers are only exposed when the provider opted into direct calls.
     phone: p.accepts_direct_calls ? phone : null,
     whatsapp: p.accepts_direct_calls ? whatsapp : null,
@@ -708,6 +829,237 @@ export function getPublicProviders(opts: { onlineOnly?: boolean; service?: Servi
     .filter((p) => (opts.service ? p.services.includes(opts.service) : true))
     .filter((p) => (opts.kind ? p.kind === opts.kind : true))
     .map(toPublicProvider);
+}
+
+/** One page of the directory (demo equivalent of search_providers()). */
+export function searchProviders(s: ProviderSearch): { total: number; items: PublicProvider[] } {
+  const query = plain(s.query ?? "");
+  const all = store.providers
+    .filter(isShown)
+    .filter((p) => !s.city || p.city === s.city)
+    .filter((p) => !s.service || p.services.includes(s.service))
+    .filter((p) => !s.kind || p.kind === s.kind)
+    .filter((p) => !s.online || p.is_online)
+    .filter((p) => !query || plain(`${p.display_name} ${p.vehicle?.plate ?? ""}`).includes(query))
+    .map((p) => ({ ...toPublicProvider(p), distance_m: s.near ? Math.round(haversineM(p.last_location, s.near) / 100) * 100 : null }))
+    .sort((a, b) => Number(b.is_online) - Number(a.is_online) || b.rating_avg - a.rating_avg || (a.distance_m ?? 0) - (b.distance_m ?? 0));
+  const offset = Math.max(0, s.offset ?? 0);
+  return { total: all.length, items: all.slice(offset, offset + Math.min(60, Math.max(1, s.limit ?? 24))) };
+}
+
+export function nearbyRiders(near: { lat: number; lng: number }, radiusM = 15000): NearbyRider[] {
+  return store.providers
+    .filter((p) => isShown(p) && p.is_online && haversineM(p.last_location, near) <= radiusM)
+    .sort((a, b) => haversineM(a.last_location, near) - haversineM(b.last_location, near))
+    .slice(0, 80)
+    .map((p) => ({
+      id: p.id,
+      name: p.display_name,
+      service: p.service,
+      services: p.services,
+      vehicle: p.vehicle?.type ?? null,
+      photo: p.photo,
+      rating_avg: p.rating_avg,
+      rating_count: p.rating_count,
+      lat: round3(p.last_location.lat),
+      lng: round3(p.last_location.lng),
+    }));
+}
+
+// ---------------------------------------------------------------------------
+// Cities
+// ---------------------------------------------------------------------------
+
+export function listCities(): City[] {
+  const shown = store.providers.filter(isShown);
+  return store.cities
+    .filter((c) => c.is_active)
+    .map((c) => {
+      const here = shown.filter((p) => p.city === c.name);
+      return {
+        name: c.name,
+        region: c.region,
+        lat: c.lat,
+        lng: c.lng,
+        radius_km: c.radius_km,
+        tier: c.tier,
+        riders: here.filter((p) => p.kind === "rider").length,
+        businesses: here.filter((p) => p.kind === "business").length,
+        online: here.filter((p) => p.is_online).length,
+      };
+    })
+    .sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name, "fr"));
+}
+
+export function isValidCity(name: string | null | undefined): boolean {
+  return !!name && store.cities.some((c) => c.is_active && c.name === name);
+}
+
+export function adminCities() {
+  return store.cities.map((c) => ({
+    ...c,
+    users: store.users.filter((u) => u.city === c.name).length,
+    providers: store.providers.filter((p) => isShown(p) && p.city === c.name).length,
+    pending: store.providers.filter((p) => p.city === c.name && p.verification_status === "pending" && !p.is_demo).length,
+  }));
+}
+
+export function adminSaveCity(c: City & { is_active: boolean }): boolean {
+  const name = c.name?.trim();
+  if (!name || name.length < 2 || !c.region?.trim() || !inServiceArea(c)) return false;
+  if (!(c.radius_km >= 1 && c.radius_km <= 60) || ![1, 2, 3].includes(c.tier)) return false;
+  const row = { name, region: c.region.trim(), lat: c.lat, lng: c.lng, radius_km: c.radius_km, tier: c.tier, is_active: c.is_active };
+  const existing = store.cities.find((x) => x.name === name);
+  if (existing) Object.assign(existing, row);
+  else store.cities.push(row);
+  store.audit.push({ id: uid(), provider_id: null, draft_id: null, decision: "city", reason: name, at: now() });
+  save();
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Photos
+// ---------------------------------------------------------------------------
+
+/** Demo mode keeps photos as inline images. */
+const isPhoto = (p: string | null | undefined): p is string => !!p && /^data:image\//.test(p);
+
+/** Once approved, new photos are published only after an admin has checked them. */
+export function updateProviderMedia(id: string, photo: string | null, photos: string[]): MockProvider | null {
+  const p = getProvider(id);
+  if (!p) return null;
+  const known = (x: string) => isPhoto(x) || x === p.photo || p.photos.includes(x);
+  const list = Array.from(new Set(photos.filter(known))).slice(0, MAX_PHOTOS);
+  if (!photo || !known(photo) || list.length === 0) return null;
+  if (photo === p.photo && JSON.stringify(list) === JSON.stringify(p.photos)) p.pending_media = null;
+  else if (p.verification_status === "approved" || p.verification_status === "suspended") p.pending_media = { photo, photos: list, at: now() };
+  else Object.assign(p, { photo, photos: list, pending_media: null });
+  save();
+  return p;
+}
+
+/** Admin: add or remove photos directly. */
+export function adminSetMedia(id: string, photo: string | null, photos: string[]): MockProvider | null {
+  const p = getProvider(id);
+  if (!p) return null;
+  const known = (x: string | null) => isPhoto(x) || x === p.photo || (!!x && p.photos.includes(x));
+  Object.assign(p, { photo: known(photo) ? photo : null, photos: Array.from(new Set(photos.filter(known))).slice(0, MAX_PHOTOS) });
+  store.audit.push({ id: uid(), provider_id: id, draft_id: null, decision: "media_edit", reason: null, at: now() });
+  save();
+  return p;
+}
+
+export function reviewProviderMedia(id: string, approve: boolean, reason: string | null): boolean {
+  const p = getProvider(id);
+  if (!p?.pending_media) return false;
+  if (approve) Object.assign(p, { photo: p.pending_media.photo, photos: p.pending_media.photos });
+  p.pending_media = null;
+  store.audit.push({ id: uid(), provider_id: id, draft_id: null, decision: approve ? "media_approve" : "media_reject", reason, at: now() });
+  notify(p.owner_user_id, approve ? "media_approved" : "media_rejected", { reason: reason ?? "" });
+  save();
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Reviews: one per finished trip, rental or delivery
+// ---------------------------------------------------------------------------
+
+/** Reviews are public: phone numbers, e-mails and links are masked. */
+export function cleanComment(text: string | null | undefined): string | null {
+  const out = (text ?? "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/(https?:\/\/|www\.)\S+/gi, "•••")
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "•••")
+    .replace(/\+?\d([\s.-]*\d){7,}/g, "•••")
+    .trim()
+    .slice(0, 500);
+  return out || null;
+}
+
+/** "Awa Nkolo" → "Awa N." */
+export function shortName(name: string | null | undefined): string {
+  const [first, second] = (name ?? "").trim().split(/\s+/);
+  if (!first) return "Client";
+  return first.slice(0, 20) + (second ? ` ${second.charAt(0).toUpperCase()}.` : "");
+}
+
+function refreshRating(providerId: string) {
+  const p = getProvider(providerId);
+  if (!p || p.is_demo) return; // demo profiles keep their sample rating
+  const list = store.reviews.filter((r) => r.provider_id === providerId && !r.hidden);
+  p.rating_count = list.length;
+  p.rating_avg = list.length ? Math.round((list.reduce((s, r) => s + r.stars, 0) / list.length) * 10) / 10 : 0;
+}
+
+export function rateTransaction(kind: TransactionKind, id: string, userId: string, stars: number, comment: string | null): boolean {
+  if (!getUser(userId) || !Number.isInteger(stars) || stars < 1 || stars > 5) return false; // guests must create an account
+  let providerId: string | null = null;
+  if (kind === "trip") providerId = store.bookings.find((b) => b.id === id && b.passenger_id === userId && b.status === "completed")?.provider_id ?? null;
+  else if (kind === "rental") providerId = store.rentalRequests.find((r) => r.id === id && r.customer_user_id === userId && r.status === "completed")?.provider_id ?? null;
+  else if (kind === "parcel") providerId = store.parcels.find((x) => x.id === id && x.sender_user_id === userId && x.status === "delivered")?.provider_id ?? null;
+  const p = providerId ? getProvider(providerId) : undefined;
+  if (!p || p.owner_user_id === userId) return false;
+  const text = cleanComment(comment);
+  const old = store.reviews.find((r) => r.kind === kind && r.ref_id === id);
+  if (old) {
+    if (old.author_id !== userId || old.hidden || ageS(old.at) > 30 * 86_400) return false;
+    Object.assign(old, { stars, comment: text });
+  } else {
+    store.reviews.push({ id: uid(), kind, ref_id: id, provider_id: p.id, author_id: userId, author: shortName(getUser(userId)?.full_name), stars, comment: text, hidden: false, hidden_reason: null, at: now() });
+    notify(p.owner_user_id, "review_received", { stars: String(stars) });
+  }
+  if (kind === "trip") {
+    const b = store.bookings.find((x) => x.id === id);
+    if (b) Object.assign(b, { rating: stars, rating_comment: text });
+  }
+  refreshRating(p.id);
+  save();
+  return true;
+}
+
+export function reviewStars(kind: TransactionKind, id: string): number | null {
+  return store.reviews.find((r) => r.kind === kind && r.ref_id === id)?.stars ?? null;
+}
+
+export function providerReviews(providerId: string, limit = 10, offset = 0): PublicReviews | null {
+  if (!isShown(getProvider(providerId))) return null;
+  const list = store.reviews.filter((r) => r.provider_id === providerId && !r.hidden).reverse();
+  const breakdown: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
+  list.forEach((r) => (breakdown[String(r.stars)] += 1));
+  return {
+    total: list.length,
+    average: list.length ? Math.round((list.reduce((s, r) => s + r.stars, 0) / list.length) * 10) / 10 : 0,
+    breakdown,
+    items: list.slice(offset, offset + limit).map((r) => ({ stars: r.stars, comment: r.comment, author: r.author, kind: r.kind, at: r.at })),
+  };
+}
+
+export function pendingReviews(userId: string): PendingReview[] {
+  if (!getUser(userId)) return [];
+  const out: PendingReview[] = [];
+  const add = (kind: TransactionKind, id: string, providerId: string | null, label: string | null, at: string) => {
+    const p = providerId ? getProvider(providerId) : undefined;
+    if (!p || p.owner_user_id === userId || reviewStars(kind, id)) return;
+    out.push({ kind, id, provider_id: p.id, provider_name: p.display_name, photo: p.photo, label, at });
+  };
+  store.bookings.filter((b) => b.passenger_id === userId && b.status === "completed").forEach((b) => add("trip", b.id, b.provider_id, b.dropoff.label, b.completed_at ?? b.updated_at));
+  store.rentalRequests.filter((r) => r.customer_user_id === userId && r.status === "completed").forEach((r) => add("rental", r.id, r.provider_id, r.vehicle_label, r.updated_at));
+  store.parcels.filter((x) => x.sender_user_id === userId && x.status === "delivered").forEach((x) => add("parcel", x.id, x.provider_id, x.receiver_name, x.updated_at));
+  return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10);
+}
+
+export function adminReviews() {
+  return store.reviews.slice().reverse().map((r) => ({ ...r, provider_name: getProvider(r.provider_id)?.display_name ?? null }));
+}
+
+export function hideReview(id: string, hidden: boolean, reason: string | null): boolean {
+  const r = store.reviews.find((x) => x.id === id);
+  if (!r || (hidden && !reason?.trim())) return false;
+  Object.assign(r, { hidden, hidden_reason: hidden ? reason : null });
+  refreshRating(r.provider_id);
+  store.audit.push({ id: uid(), provider_id: r.provider_id, draft_id: null, decision: hidden ? "review_hide" : "review_show", reason, at: now() });
+  save();
+  return true;
 }
 
 /** Only approved providers may go online. Returns false otherwise. */
@@ -751,8 +1103,10 @@ export function estimateFare(
   pickup: { lat: number; lng: number },
   dropoff: { lat: number; lng: number },
   vtype: VehicleType,
+  roadM?: number | null,
 ) {
-  const distM = haversineM(pickup, dropoff);
+  const straight = haversineM(pickup, dropoff);
+  const distM = roadM ? Math.round(Math.min(Math.max(roadM, straight), straight * 4 + 3000)) : straight;
   const km = distM / 1000;
   const rule = PRICING[vtype] ?? PRICING.moto;
   // ~25 km/h average urban speed
@@ -777,8 +1131,17 @@ export function createBooking(input: {
   passenger_name?: string | null;
   passenger_phone?: string | null;
   notes?: string | null;
+  distance_m?: number | null;
+  rider_id?: string | null;
 }): MockBooking {
-  const est = estimateFare(input.pickup, input.dropoff, input.vehicle_type);
+  const est = estimateFare(input.pickup, input.dropoff, input.vehicle_type, input.distance_m);
+  const rider = input.rider_id ? getProvider(input.rider_id) : undefined;
+  const riderOk =
+    isShown(rider) &&
+    rider.is_online &&
+    rider.vehicle?.type === input.vehicle_type &&
+    rider.owner_user_id !== input.passenger_id &&
+    haversineM(rider.last_location, input.pickup) <= (DISPATCH_RADIUS[input.vehicle_type] ?? 8000);
   const t = now();
   const booking: MockBooking = {
     id: uid(),
@@ -805,6 +1168,8 @@ export function createBooking(input: {
     completed_at: null,
     rating: null,
     rating_comment: null,
+    city: nearestCity(input.pickup)?.name ?? null,
+    requested_provider: riderOk ? rider.id : null,
   };
   store.bookings.push(booking);
   save();
@@ -830,12 +1195,23 @@ export function listAllBookings(): MockBooking[] {
   return store.bookings.slice().reverse();
 }
 
+/** For 45 s a direct request is offered only to the chosen rider (unless they decline). */
+function tripOpenTo(b: MockBooking, providerId: string): boolean {
+  return !b.requested_provider || b.requested_provider === providerId || b.declined_by.includes(b.requested_provider) || ageS(b.created_at) > 45;
+}
+
+const ACTIVE_TRIP: BookingStatus[] = ["accepted", "arriving", "in_progress"];
+const isBusy = (providerId: string) => store.bookings.some((b) => b.provider_id === providerId && ACTIVE_TRIP.includes(b.status));
+
 /** Single-winner accept: only one approved, online provider can win a requested booking. */
 export function acceptBooking(bookingId: string, providerId: string): boolean {
   const b = store.bookings.find((x) => x.id === bookingId);
   if (!b || b.status !== "requested") return false;
   const p = store.providers.find((x) => x.id === providerId);
-  if (!p || !p.is_online || p.verification_status !== "approved") return false;
+  if (!p || !p.is_online || p.verification_status !== "approved" || isBusy(p.id)) return false;
+  if (p.owner_user_id && p.owner_user_id === b.passenger_id) return false;
+  if (p.vehicle?.type !== b.vehicle_type || !tripOpenTo(b, providerId)) return false;
+  if (haversineM(p.last_location, b.pickup) > (DISPATCH_RADIUS[b.vehicle_type] ?? 8000) * 1.25) return false;
   b.provider_id = providerId;
   b.status = "accepted";
   b.accepted_at = now();
@@ -862,6 +1238,7 @@ function completeBooking(b: MockBooking) {
   if (p) {
     p.trips_completed += 1;
     p.earnings_xaf += b.fare_final_xaf;
+    if (getUser(b.passenger_id)) notify(b.passenger_id, "rate_request", { provider: p.display_name });
   }
 }
 
@@ -887,38 +1264,22 @@ export function setBookingStatus(bookingId: string, status: BookingStatus): bool
   return true;
 }
 
-export function rateBooking(bookingId: string, stars: number, comment: string): boolean {
-  const b = store.bookings.find((x) => x.id === bookingId);
-  if (!b || b.status !== "completed") return false;
-  const value = Math.max(1, Math.min(5, Math.round(stars)));
-  const p = b.provider_id ? getProvider(b.provider_id) : undefined;
-  if (p) {
-    // Replace a previous rating for this booking instead of double counting.
-    const total = p.rating_avg * p.rating_count - (b.rating ?? 0) + value;
-    const count = p.rating_count + (b.rating == null ? 1 : 0);
-    p.rating_count = count;
-    p.rating_avg = Math.round((total / count) * 10) / 10;
-  }
-  b.rating = value;
-  b.rating_comment = comment || null;
-  b.updated_at = now();
-  save();
-  return true;
-}
-
 /** Requested bookings near an approved rider whose vehicle matches the request. */
 export function getIncomingForProvider(providerId: string): MockBooking[] {
   tick();
   const p = store.providers.find((x) => x.id === providerId);
   if (!p || p.verification_status !== "approved" || !p.is_online || !p.vehicle) return [];
   const vtype = p.vehicle.type;
+  if (isBusy(providerId)) return [];
   return store.bookings.filter((b) => {
+    if (p.owner_user_id && b.passenger_id === p.owner_user_id) return false;
+    if (!tripOpenTo(b, providerId)) return false;
     if (b.status !== "requested") return false;
     if (b.provider_id && b.provider_id !== providerId) return false;
     if (b.declined_by.includes(providerId)) return false;
     if (b.vehicle_type !== vtype) return false;
-    return haversineM(p.last_location, b.pickup) < 8000;
-  });
+    return haversineM(p.last_location, b.pickup) < (DISPATCH_RADIUS[vtype] ?? 8000);
+  }).map((b) => ({ ...b, direct: b.requested_provider === providerId, pickup_distance_m: haversineM(p.last_location, b.pickup) }));
 }
 
 // ---------------------------------------------------------------------------
@@ -955,6 +1316,9 @@ function tick() {
             p.verification_status === "approved" &&
             p.is_online &&
             p.vehicle?.type === b.vehicle_type &&
+            !isBusy(p.id) &&
+            tripOpenTo(b, p.id) &&
+            haversineM(p.last_location, b.pickup) <= (DISPATCH_RADIUS[b.vehicle_type] ?? 8000) &&
             !b.declined_by.includes(p.id),
         )
         .sort((x, y) => haversineM(x.last_location, b.pickup) - haversineM(y.last_location, b.pickup))[0];
@@ -1066,6 +1430,9 @@ export function validateRegistration(data: RegistrationData): DraftValidation {
   const kind = data.kind ?? "rider";
   if (!data.full_name?.trim()) missing.push("full_name");
   if (!data.phone?.trim()) missing.push("phone");
+  if (!isValidCity(data.city)) missing.push("city");
+  if (!isPhoto(data.profile_photo)) missing.push("profile_photo");
+  if (!data.photos?.some(isPhoto)) missing.push("photos");
   if (kind === "rider") {
     if (!data.vehicle_type) missing.push("vehicle_type");
     if (!data.plate?.trim()) missing.push("plate");
@@ -1115,7 +1482,7 @@ export function submitDraft(draftId: string): MockProvider | null {
     (draft.provider_id && getProvider(draft.provider_id)) || (user?.provider_id && getProvider(user.provider_id)) || undefined;
   const i = store.providers.length + 1;
 
-  const fields: Omit<MockProvider, "id" | "rating_avg" | "rating_count" | "trips_completed" | "earnings_xaf" | "last_location" | "photo"> = {
+  const fields: Omit<MockProvider, "id" | "rating_avg" | "rating_count" | "trips_completed" | "earnings_xaf" | "last_location" | "photo" | "photos"> = {
     kind,
     owner_user_id: draft.user_id !== "anon" ? draft.user_id : null,
     display_name: (kind === "business" ? data.business_name : data.full_name)?.trim() || "Nouveau prestataire",
@@ -1161,7 +1528,9 @@ export function submitDraft(draftId: string): MockProvider | null {
 
   let provider: MockProvider;
   if (existing) {
-    Object.assign(existing, fields);
+    Object.assign(existing, fields, { pending_media: null });
+    if (isPhoto(data.profile_photo)) existing.photo = data.profile_photo;
+    if (data.photos?.some(isPhoto)) existing.photos = data.photos.filter(isPhoto).slice(0, MAX_PHOTOS);
     provider = existing;
     store.documents = store.documents.filter((d) => d.provider_id !== provider.id);
   } else {
@@ -1172,11 +1541,13 @@ export function submitDraft(draftId: string): MockProvider | null {
       rating_count: 0,
       trips_completed: 0,
       earnings_xaf: 0,
+      // Until the first GPS fix, the profile sits in its own town.
       last_location: {
-        lat: BERTOUA_CENTER.lat + ((i % 7) - 3) * 0.004,
-        lng: BERTOUA_CENTER.lng + ((i % 5) - 2) * 0.004,
+        lat: (findCity(fields.city, store.cities) ?? BERTOUA_CENTER).lat + ((i % 7) - 3) * 0.004,
+        lng: (findCity(fields.city, store.cities) ?? BERTOUA_CENTER).lng + ((i % 5) - 2) * 0.004,
       },
-      photo: data.vehicle_photo ?? null,
+      photo: isPhoto(data.profile_photo) ? data.profile_photo : null,
+      photos: (data.photos ?? []).filter(isPhoto).slice(0, MAX_PHOTOS),
     };
     store.providers.push(provider);
   }
@@ -1187,8 +1558,14 @@ export function submitDraft(draftId: string): MockProvider | null {
 
   // Business fleet → rental listings (hidden until the business is approved).
   if (kind === "business" && data.fleet?.length) {
-    store.rentals = store.rentals.filter((r) => r.provider_id !== provider.id);
-    for (const f of data.fleet) addRentalVehicle(provider.id, f, false);
+    // Vehicles are matched by plate, so their rental history is kept.
+    const plates = data.fleet.map((f) => f.plate.trim().toUpperCase());
+    store.rentals = store.rentals.filter((r) => r.provider_id !== provider.id || plates.includes(r.plate));
+    for (const f of data.fleet) {
+      const same = store.rentals.find((r) => r.provider_id === provider.id && r.plate === f.plate.trim().toUpperCase());
+      if (!same) addRentalVehicle(provider.id, f, false);
+      else Object.assign(same, { ...f, plate: same.plate, photo: f.photo ?? same.photo, seats: f.seats ?? null });
+    }
   }
 
   draft.status = "submitted";
@@ -1196,6 +1573,7 @@ export function submitDraft(draftId: string): MockProvider | null {
   draft.updated_at = t;
   if (user) {
     user.provider_id = provider.id;
+    user.city = provider.city;
     user.updated_at = t;
   }
   notify(draft.user_id, "provider_submitted", { name: provider.display_name });
@@ -1350,9 +1728,24 @@ function isApproved(providerId: string) {
 }
 
 /** Public rental catalogue: only available vehicles of approved businesses. */
-export function getRentals(): RentalVehicle[] {
-  return store.rentals.filter((v) => v.available && isApproved(v.provider_id));
+export function getRentals(opts: { city?: string | null; provider?: string | null } = {}): RentalVehicle[] {
+  return store.rentals
+    .filter((v) => v.available && isApproved(v.provider_id))
+    .map((v) => {
+      const p = getProvider(v.provider_id)!;
+      return { ...v, city: p.city, provider_photo: p.photo, rating_avg: p.rating_avg, rating_count: p.rating_count };
+    })
+    .filter((v) => (!opts.city || v.city === opts.city) && (!opts.provider || v.provider_id === opts.provider));
 }
+
+/** Confirmed or running rental of this vehicle that overlaps these dates. */
+function isBooked(vehicleId: string | null, start: string, end: string, except?: string): boolean {
+  return store.rentalRequests.some(
+    (r) => r.vehicle_id === vehicleId && r.id !== except && (r.status === "confirmed" || r.status === "active") && r.start_date <= end && r.end_date >= start,
+  );
+}
+
+const withRating = (r: RentalRequest): RentalRequest => ({ ...r, rating: reviewStars("rental", r.id), provider_name: getProvider(r.provider_id)?.display_name ?? null });
 
 export function getRentalVehicle(id: string): RentalVehicle | undefined {
   return store.rentals.find((v) => v.id === id);
@@ -1387,7 +1780,7 @@ export function addRentalVehicle(providerId: string, input: FleetInput, persistN
   return v;
 }
 
-export function updateRentalVehicle(id: string, providerId: string, patch: Partial<Pick<RentalVehicle, "available" | "price_per_day_xaf" | "price_per_hour_xaf" | "with_driver">>): RentalVehicle | null {
+export function updateRentalVehicle(id: string, providerId: string, patch: Partial<Pick<RentalVehicle, "available" | "price_per_day_xaf" | "price_per_hour_xaf" | "with_driver" | "photo">>): RentalVehicle | null {
   const v = store.rentals.find((x) => x.id === id && x.provider_id === providerId);
   if (!v) return null;
   Object.assign(v, patch);
@@ -1396,6 +1789,10 @@ export function updateRentalVehicle(id: string, providerId: string, patch: Parti
 }
 
 export function removeRentalVehicle(id: string, providerId: string): boolean {
+  if (store.rentalRequests.some((r) => r.vehicle_id === id && (r.status === "confirmed" || r.status === "active"))) return false;
+  store.rentalRequests.forEach((r) => {
+    if (r.vehicle_id === id && r.provider_id === providerId) r.vehicle_id = null; // the history is kept
+  });
   const before = store.rentals.length;
   store.rentals = store.rentals.filter((x) => !(x.id === id && x.provider_id === providerId));
   save();
@@ -1420,7 +1817,9 @@ export function createRentalRequest(input: {
 }): RentalRequest | null {
   const vehicle = store.rentals.find((v) => v.id === input.vehicle_id);
   if (!vehicle || !vehicle.available || !isApproved(vehicle.provider_id)) return null;
-  if (input.end_date < input.start_date) return null;
+  if (input.end_date < input.start_date || input.start_date < now().slice(0, 10)) return null;
+  if (isBooked(vehicle.id, input.start_date, input.end_date)) return null;
+  if (input.customer_user_id && getProvider(vehicle.provider_id)?.owner_user_id === input.customer_user_id) return null;
   const t = now();
   const req: RentalRequest = {
     id: uid(),
@@ -1450,13 +1849,15 @@ export function createRentalRequest(input: {
 
 export function getRentalRequest(id: string): RentalRequest | undefined {
   tick();
-  return store.rentalRequests.find((r) => r.id === id);
+  const r = store.rentalRequests.find((x) => x.id === id);
+  return r && withRating(r);
 }
 
 export function respondRental(id: string, confirm: boolean, providerId?: string): boolean {
   const req = store.rentalRequests.find((r) => r.id === id);
   if (!req || req.status !== "requested") return false;
   if (providerId && req.provider_id !== providerId) return false;
+  if (confirm && isBooked(req.vehicle_id, req.start_date, req.end_date, req.id)) return false;
   req.status = confirm ? "confirmed" : "declined";
   req.updated_at = now();
   notify(req.customer_user_id, confirm ? "rental_confirmed" : "rental_declined", { vehicle: req.vehicle_label });
@@ -1476,6 +1877,7 @@ export function setRentalStatus(id: string, providerId: string, status: "active"
     if (p) {
       p.trips_completed += 1;
       p.earnings_xaf += req.total_xaf;
+      notify(req.customer_user_id, "rate_request", { provider: p.display_name });
     }
   }
   save();
@@ -1492,12 +1894,12 @@ export function cancelRentalRequest(id: string, customerUserId: string): boolean
 }
 
 export function getRentalRequestsForProvider(providerId: string): RentalRequest[] {
-  return store.rentalRequests.filter((r) => r.provider_id === providerId).slice().reverse();
+  return store.rentalRequests.filter((r) => r.provider_id === providerId).map(withRating).reverse();
 }
 
 export function getRentalRequestsForCustomer(userId: string): RentalRequest[] {
   tick();
-  return store.rentalRequests.filter((r) => r.customer_user_id === userId).slice().reverse();
+  return store.rentalRequests.filter((r) => r.customer_user_id === userId).map(withRating).reverse();
 }
 
 export function listAllRentalRequests(): RentalRequest[] {
@@ -1514,6 +1916,30 @@ export function parcelFare(size: ParcelSize, distanceM = 0): number {
   return Math.round((base + (distanceM / 1000) * perKm) / 25) * 25;
 }
 
+const newCode = () => String(randomInt(1000, 10000));
+
+const parcelView = (p: ExpressParcel): ExpressParcel => ({
+  ...p,
+  code_locked: (p.otp_attempts ?? 0) >= 5,
+  rating: reviewStars("parcel", p.id),
+  provider_name: p.provider_id ? getProvider(p.provider_id)?.display_name ?? null : null,
+});
+
+/** Couriers take parcels in their own town or within 20 km, never their own. */
+function parcelInReach(x: ExpressParcel, providerId: string): boolean {
+  const p = getProvider(providerId);
+  if (!p || (p.owner_user_id && p.owner_user_id === x.sender_user_id)) return false;
+  return x.city === p.city || haversineM(p.last_location, x.pickup) <= 20000;
+}
+
+export function renewParcelCode(id: string, userId: string): ExpressParcel | null {
+  const p = store.parcels.find((x) => x.id === id && x.sender_user_id === userId);
+  if (!p || !["requested", "accepted", "in_transit"].includes(p.status)) return null;
+  Object.assign(p, { otp: newCode(), otp_attempts: 0, updated_at: now() });
+  save();
+  return parcelView(p);
+}
+
 export function createParcel(input: {
   sender_user_id?: string | null;
   sender_name: string;
@@ -1526,7 +1952,7 @@ export function createParcel(input: {
   notes?: string | null;
   photo: string | null;
 }): ExpressParcel {
-  const otp = String(Math.floor(1000 + Math.random() * 9000));
+  const otp = newCode();
   const t = now();
   const parcel: ExpressParcel = {
     id: uid(),
@@ -1542,6 +1968,8 @@ export function createParcel(input: {
     photo: input.photo,
     fare_xaf: parcelFare(input.size, haversineM(input.pickup, input.dropoff)),
     otp,
+    otp_attempts: 0,
+    city: nearestCity(input.pickup)?.name ?? null,
     status: "requested",
     provider_id: null,
     created_at: t,
@@ -1554,7 +1982,8 @@ export function createParcel(input: {
 
 export function getParcel(id: string): ExpressParcel | undefined {
   tick();
-  return store.parcels.find((p) => p.id === id);
+  const p = store.parcels.find((x) => x.id === id);
+  return p && parcelView(p);
 }
 
 function canDeliver(providerId: string): boolean {
@@ -1565,7 +1994,7 @@ function canDeliver(providerId: string): boolean {
 export function acceptParcel(id: string, providerId: string): boolean {
   const parcel = store.parcels.find((p) => p.id === id);
   if (!parcel || parcel.status !== "requested") return false;
-  if (!canDeliver(providerId)) return false;
+  if (!canDeliver(providerId) || !parcelInReach(parcel, providerId)) return false;
   parcel.provider_id = providerId;
   parcel.status = "accepted";
   parcel.updated_at = now();
@@ -1587,7 +2016,13 @@ export function deliverParcel(id: string, otp: string, providerId?: string): boo
   const parcel = store.parcels.find((p) => p.id === id);
   if (!parcel || parcel.status === "delivered" || parcel.status === "cancelled" || parcel.status === "requested") return false;
   if (providerId && parcel.provider_id !== providerId) return false;
-  if (parcel.otp !== otp.trim()) return false;
+  if ((parcel.otp_attempts ?? 0) >= 5) return false;
+  if (parcel.otp !== otp.trim()) {
+    parcel.otp_attempts = (parcel.otp_attempts ?? 0) + 1;
+    if (parcel.otp_attempts === 5) notify(parcel.sender_user_id, "parcel_code_locked", { receiver: parcel.receiver_name });
+    save();
+    return false;
+  }
   parcel.status = "delivered";
   parcel.updated_at = now();
   const p = parcel.provider_id ? getProvider(parcel.provider_id) : undefined;
@@ -1596,6 +2031,7 @@ export function deliverParcel(id: string, otp: string, providerId?: string): boo
     p.earnings_xaf += parcel.fare_xaf;
   }
   notify(parcel.sender_user_id, "parcel_delivered", { receiver: parcel.receiver_name });
+  if (p) notify(parcel.sender_user_id, "rate_request", { provider: p.display_name });
   save();
   return true;
 }
@@ -1604,14 +2040,23 @@ export function deliverParcel(id: string, otp: string, providerId?: string): boo
 export function getParcelsForProvider(providerId?: string): ExpressParcel[] {
   tick();
   if (!providerId || !canDeliver(providerId)) return [];
-  return store.parcels.filter(
-    (p) => p.status === "requested" || (p.provider_id === providerId && p.status !== "cancelled"),
-  );
+  const mine = store.parcels.filter((p) => p.provider_id === providerId && p.status !== "cancelled").map(parcelView);
+  const open = store.parcels
+    .filter((p) => p.status === "requested" && parcelInReach(p, providerId))
+    .map((p) => ({
+      ...parcelView(p),
+      sender_user_id: null,
+      sender_name: shortName(p.sender_name),
+      receiver_name: shortName(p.receiver_name),
+      sender_phone: maskPhone(p.sender_phone) ?? "",
+      receiver_phone: maskPhone(p.receiver_phone) ?? "",
+    }));
+  return [...mine, ...open];
 }
 
 export function getParcelsForSender(userId: string): ExpressParcel[] {
   tick();
-  return store.parcels.filter((p) => p.sender_user_id === userId).slice().reverse();
+  return store.parcels.filter((p) => p.sender_user_id === userId).map(parcelView).reverse();
 }
 
 export function listAllParcels(): ExpressParcel[] {

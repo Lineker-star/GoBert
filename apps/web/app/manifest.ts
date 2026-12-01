@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "GoBert — Move. Connect. Go.",
     short_name: "GoBert",
     description:
-      "Motos, taxis, tricycles, camions, location de véhicules et livraison express à Bertoua et dans l'Est du Cameroun.",
+      "Motos, taxis, tricycles, camions, location de véhicules et livraison express dans les villes du Cameroun.",
     id: "/fr",
     start_url: "/fr/dashboard",
     display: "standalone",

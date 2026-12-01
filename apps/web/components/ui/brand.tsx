@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
-import { Bike, Car, Package, Truck, KeyRound, Warehouse, Bus } from "lucide-react";
+import { Bike, Car, Package, Truck, KeyRound, Warehouse, Bus, Sofa } from "lucide-react";
 import { cx } from "./primitives";
 
 export function Logo({ variant = "full", className, href, priority }: { variant?: "full" | "mark" | "white"; className?: string; href?: string; priority?: boolean }) {
@@ -36,6 +36,8 @@ export const SERVICE_ICON: Record<string, React.ElementType> = {
   cargo: Truck,
   rent: KeyRound,
   logistics: Warehouse,
+  travel: Bus,
+  moving: Sofa,
 };
 
 export const VEHICLE_ICON: Record<string, React.ElementType> = {

@@ -18,7 +18,15 @@ import type {
   ParcelSize,
   ServiceKey,
   ProviderKind,
+  ProviderSearch,
+  NearbyRider,
+  PublicReviews,
+  PendingReview,
+  TransactionKind,
 } from "./mock-store";
+import type { City, LatLng } from "./cities";
+import { newMediaPaths } from "./media";
+import { dataUrlToBlob } from "./image-compress";
 
 type RpcError = { message: string; details?: string | null; hint?: string | null; code?: string };
 
@@ -27,6 +35,8 @@ function toApiError(e: RpcError): ApiError {
   if (e.hint === "incomplete" || msg === "incomplete") {
     return new ApiError(422, { error: "incomplete", missing: (e.details ?? "").split(",").filter(Boolean) });
   }
+  if (e.hint === "rate_limited") return new ApiError(429, { error: "rate_limited" });
+  if (e.hint === "outside_area" || e.hint === "city_required") return new ApiError(422, { error: e.hint });
   if (/authentication required|sign in required|JWT/i.test(msg)) return new ApiError(401, { error: msg });
   if (/blocked|admin|forbidden|permission denied/i.test(msg)) return new ApiError(403, { error: msg });
   if (/unavailable/i.test(msg)) return new ApiError(409, { error: msg });
@@ -60,7 +70,7 @@ export const registerUser = (input: { role: UserRole; full_name: string; email?:
     p_account_type: input.role,
     p_full_name: input.full_name,
     p_email: input.email ?? null,
-    p_city: input.city ?? "Bertoua",
+    p_city: input.city ?? "",
     p_language: input.language ?? "fr",
   });
 
@@ -92,6 +102,32 @@ export async function getPublicProvider(id: string): Promise<PublicProvider> {
   return p;
 }
 
+export const listCities = () => rpc<City[]>("list_cities");
+
+export const searchProviders = (s: ProviderSearch) =>
+  rpc<{ total: number; items: PublicProvider[] }>("search_providers", {
+    p_city: s.city ?? null,
+    p_service: s.service ?? null,
+    p_kind: s.kind ?? null,
+    p_query: s.query?.trim() || null,
+    p_online: !!s.online,
+    p_lat: s.near?.lat ?? null,
+    p_lng: s.near?.lng ?? null,
+    p_limit: s.limit ?? 24,
+    p_offset: s.offset ?? 0,
+  });
+
+export const getNearbyRiders = (near: LatLng, radiusM: number) =>
+  rpc<NearbyRider[]>("nearby_riders", { p_lat: near.lat, p_lng: near.lng, p_radius_m: Math.round(radiusM) });
+
+// ---------------------------------------------------------------- reviews
+
+export const getProviderReviews = (id: string, limit: number, offset: number) =>
+  rpc<PublicReviews | null>("provider_reviews", { p_id: id, p_limit: limit, p_offset: offset });
+export const getPendingReviews = () => rpc<PendingReview[]>("pending_reviews");
+export const rateTransaction = (kind: TransactionKind, id: string, stars: number, comment: string) =>
+  rpc<boolean>("rate_transaction", { p_kind: kind, p_id: id, p_stars: stars, p_comment: comment });
+
 export type ProviderOffers = {
   provider: PublicProvider;
   fleet: RentalVehicle[];
@@ -116,9 +152,32 @@ export const updateProviderSettings = (_id: string, _user: string, s: { accepts_
 
 // ---------------------------------------------------------------- onboarding
 
+/** Uploads a public photo and its thumbnail; returns the photo's storage path. */
+export async function uploadPhoto(userId: string, kind: string, full: string, thumb: string): Promise<string> {
+  const paths = newMediaPaths(userId, kind);
+  const put = async (path: string, dataUrl: string) => {
+    const blob = dataUrlToBlob(dataUrl);
+    const { error } = await supabase.storage
+      .from("public-media")
+      .upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000", upsert: false });
+    if (error) throw new ApiError(400, { error: error.message });
+  };
+  await put(paths.thumb, thumb); // first, so a published photo always has its thumbnail
+  await put(paths.full, full);
+  return paths.full;
+}
+
+/** Deletes one of your photos (refused by the database while it is displayed). */
+export async function deletePhoto(path: string): Promise<void> {
+  await supabase.storage.from("public-media").remove([path, path.replace(/\.(\w+)$/, "-thumb.$1")]);
+}
+
+export const updateProviderMedia = (photo: string | null, photos: string[]) =>
+  rpc<MockProvider>("update_provider_media", { p_photo: photo, p_photos: photos });
+
 /** Uploads a compressed photo to the private provider-docs bucket and returns its storage path. */
 export async function uploadDocument(userId: string, type: string, dataUrl: string): Promise<string> {
-  const blob = await (await fetch(dataUrl)).blob();
+  const blob = dataUrlToBlob(dataUrl);
   const path = `${userId}/${type}-${Date.now()}.jpg`;
   const { error } = await supabase.storage.from("provider-docs").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: true });
   if (error) throw new ApiError(400, { error: error.message });
@@ -137,7 +196,6 @@ function stripPreviews(data: RegistrationData): RegistrationData {
   return {
     ...data,
     documents: data.documents?.map((d) => ({ ...d, data_url: d.storage_path ? "" : d.data_url })),
-    vehicle_photo: undefined,
   };
 }
 
@@ -162,7 +220,8 @@ export const getProviderBookings = () => rpc<MockBooking[]>("provider_trips");
 
 // ---------------------------------------------------------------- rentals
 
-export const getRentals = () => rpc<RentalVehicle[]>("list_rentals");
+export const getRentals = (o: { city?: string | null; provider?: string | null }) =>
+  rpc<RentalVehicle[]>("list_rentals", { p_city: o.city ?? null, p_provider: o.provider ?? null });
 export const createRentalRequest = (i: { vehicle_id: string; customer_name: string; phone: string; start_date: string; end_date: string; with_driver: boolean }) =>
   rpc<RentalRequest>("create_rental_request", {
     p_vehicle: i.vehicle_id,
@@ -212,6 +271,8 @@ export const acceptParcel = async (id: string) => ({ ok: await rpc<boolean>("acc
 export const pickupParcel = async (id: string) => ({ ok: await rpc<boolean>("pickup_parcel", { p_id: id }) });
 export const deliverParcel = async (id: string, otp: string) => ({ ok: await rpc<boolean>("deliver_parcel", { p_id: id, p_otp: otp }) });
 
+export const renewParcelCode = (id: string) => rpc<ExpressParcel>("renew_parcel_code", { p_id: id });
+
 // ---------------------------------------------------------------- dispatch
 
 export const estimateTrip = (p: { lat: number; lng: number }, d: { lat: number; lng: number }, vtype: string, distanceM?: number) =>
@@ -233,8 +294,10 @@ export const createTrip = (i: {
   passenger_phone?: string | null;
   notes?: string;
   distance_m?: number;
+  rider_id?: string | null;
 }) =>
   rpc<CustomerBooking>("create_trip", {
+    p_rider: i.rider_id ?? null,
     p_vtype: i.vehicle_type,
     p_pickup: i.pickup,
     p_dropoff: i.dropoff,
@@ -248,5 +311,4 @@ export const getTrip = (id: string) => rpc<CustomerBooking | null>("get_trip", {
 export const acceptTrip = (id: string) => rpc<boolean>("accept_trip", { p_id: id });
 export const declineTrip = (id: string) => rpc<void>("decline_trip", { p_id: id });
 export const setTripStatus = (id: string, status: string) => rpc<boolean>("set_trip_status", { p_id: id, p_status: status });
-export const rateTrip = (id: string, stars: number, comment: string) => rpc<boolean>("rate_trip", { p_id: id, p_stars: stars, p_comment: comment });
 export const incomingRequests = () => rpc<MockBooking[]>("incoming_requests");

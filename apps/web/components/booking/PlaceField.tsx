@@ -3,12 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Crosshair, Loader2, MapPin, X } from "lucide-react";
 import { searchPlaces, type Place } from "@/lib/geocode";
-import { BERTOUA_PLACES } from "@/lib/constants";
+import { landmarksFor } from "@/lib/constants";
+import { nearestCity, plain } from "@/lib/cities";
+import { useCity } from "@/lib/city";
 import { cx } from "@/components/ui/primitives";
 
 export type PlacePoint = { lat: number; lng: number; label: string };
 
-/** Text field with place suggestions (local landmarks first, then OpenStreetMap search). */
+/** Text field with place suggestions: local landmarks, towns, then any place in Cameroon. */
 export default function PlaceField({
   kind,
   value,
@@ -19,7 +21,9 @@ export default function PlaceField({
   onUseGps,
   gpsBusy,
   placeholder,
+  label,
 }: {
+  label?: string;
   kind: "pickup" | "dropoff";
   value: PlacePoint | null;
   onChange: (p: PlacePoint | null) => void;
@@ -32,11 +36,16 @@ export default function PlaceField({
 }) {
   const t = useTranslations();
   const locale = useLocale();
+  const { cities } = useCity();
   const [text, setText] = useState(value?.label ?? "");
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState<Place[]>([]);
   const [loading, setLoading] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
+
+  // About 1 km steps, so GPS movements do not restart the search.
+  const nearLat = Math.round(near.lat * 100) / 100;
+  const nearLng = Math.round(near.lng * 100) / 100;
 
   useEffect(() => setText(value?.label ?? ""), [value?.label]);
 
@@ -48,16 +57,28 @@ export default function PlaceField({
       setLoading(false);
       return;
     }
-    const local = BERTOUA_PLACES.filter((p) => p.label.toLowerCase().includes(q.toLowerCase())).map((p) => ({ lat: p.lat, lng: p.lng, label: p.label, address: "Bertoua" }));
+    const here = nearestCity({ lat: nearLat, lng: nearLng }, cities);
+    const local: Place[] = [
+      ...landmarksFor(here)
+        .filter((p) => plain(p.label).includes(plain(q)))
+        .map((p) => ({ lat: p.lat, lng: p.lng, label: p.label, address: here?.name })),
+      ...cities.filter((c) => plain(c.name).startsWith(plain(q))).slice(0, 3).map((c) => ({ lat: c.lat, lng: c.lng, label: c.name, address: c.region })),
+    ];
     setResults(local);
     setLoading(true);
+    const ctrl = new AbortController();
     const tmr = setTimeout(() => {
-      searchPlaces(q, near, locale)
-        .then((r) => setResults([...local, ...r.filter((x) => !local.some((l) => l.label === x.label))].slice(0, 8)))
-        .finally(() => setLoading(false));
+      searchPlaces(q, { lat: nearLat, lng: nearLng }, locale, ctrl.signal)
+        .then((r) => {
+          if (!ctrl.signal.aborted) setResults([...local, ...r.filter((x) => !local.some((l) => l.label === x.label && l.address === x.address))].slice(0, 9));
+        })
+        .finally(() => !ctrl.signal.aborted && setLoading(false));
     }, 350);
-    return () => clearTimeout(tmr);
-  }, [text, open, near, locale, value?.label]);
+    return () => {
+      clearTimeout(tmr);
+      ctrl.abort();
+    };
+  }, [text, open, nearLat, nearLng, cities, locale, value?.label]);
 
   useEffect(() => {
     if (!open) return;
@@ -84,7 +105,7 @@ export default function PlaceField({
       >
         <span className={cx("h-3 w-3 shrink-0 rounded-full", kind === "pickup" ? "border-[3px] border-green bg-white" : "bg-orange ring-4 ring-orange/15")} aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-charcoal/45">{kind === "pickup" ? t("booking.pickup") : t("booking.dropoff")}</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-charcoal/45">{label ?? (kind === "pickup" ? t("booking.pickup") : t("booking.dropoff"))}</p>
           <input
             value={text}
             onChange={(e) => {
@@ -96,7 +117,7 @@ export default function PlaceField({
               setOpen(true);
             }}
             placeholder={placeholder}
-            aria-label={kind === "pickup" ? t("booking.pickup") : t("booking.dropoff")}
+            aria-label={label ?? (kind === "pickup" ? t("booking.pickup") : t("booking.dropoff"))}
             className="w-full truncate bg-transparent text-[15px] font-semibold text-charcoal placeholder:font-medium placeholder:text-charcoal/40 focus:outline-none"
           />
         </div>

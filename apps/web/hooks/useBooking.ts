@@ -1,36 +1,43 @@
 "use client";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { getBooking, type Booking } from "@/lib/booking-api";
 
-// Polls the booking row (mock) — in production this would be a Realtime subscription.
+const LIVE = ["requested", "accepted", "arriving", "in_progress"];
+
+/** Follows a trip: every 2 s while it is live, rarely once it is over, paused in the background. */
 export function useBooking(bookingId: string | null) {
   const [booking, setBooking] = useState<Booking | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    if (!bookingId) {
-      setBooking(null);
-      return;
-    }
+    setBooking(null);
+    if (!bookingId) return;
     let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let running = false;
     const poll = async () => {
-      try {
-        const b = await getBooking(bookingId);
-        if (active && b) setBooking(b);
-      } catch (e: any) {
-        if (active) setError(e?.message ?? "error");
+      clearTimeout(timer);
+      if (running || !active) return;
+      running = true;
+      let wait = 2000;
+      if (document.visibilityState === "visible") {
+        const b = await getBooking(bookingId).catch(() => null);
+        if (!active) return;
+        if (b) setBooking(b);
+        if (b && !LIVE.includes(b.status)) wait = 30_000;
+        else if (!b) wait = 4000;
       }
+      running = false;
+      timer = setTimeout(poll, wait);
     };
-    setLoading(true);
-    poll();
-    timer.current = setInterval(poll, 1500);
+    void poll();
+    const wake = () => document.visibilityState === "visible" && void poll();
+    document.addEventListener("visibilitychange", wake);
     return () => {
       active = false;
-      if (timer.current) clearInterval(timer.current);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
     };
   }, [bookingId]);
 
-  return { booking, loading, error };
+  return { booking };
 }

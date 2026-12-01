@@ -1,6 +1,5 @@
-// Road routing via OSRM (OpenStreetMap). Configure your own server with
-// NEXT_PUBLIC_OSRM_URL in production — the public demo server is for light use only.
-const OSRM = process.env.NEXT_PUBLIC_OSRM_URL || "https://router.project-osrm.org";
+// Road routing via OSRM (OpenStreetMap).
+import { OSRM_URL as OSRM } from "./map-services";
 
 export type Route = {
   coordinates: [number, number][]; // [lng, lat]

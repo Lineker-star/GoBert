@@ -1,9 +1,10 @@
 "use client";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { forwardRef } from "react";
+import { forwardRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { initials } from "@/lib/format";
+import { mediaUrl } from "@/lib/media";
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(" ");
@@ -301,15 +302,19 @@ export function PageLoader({ label }: { label?: string }) {
 }
 
 export function Avatar({ name, src, size = 44, className }: { name?: string | null; src?: string | null; size?: number; className?: string }) {
+  // Small copy first, then the full photo, then the initials.
+  const full = mediaUrl(src);
+  const [failed, setFailed] = useState<string[]>([]);
+  const url = [mediaUrl(src, "thumb"), full].find((u) => u && !failed.includes(u)) ?? null;
   return (
     <span
       className={cx("inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-green to-forest font-bold text-white", className)}
       style={{ width: size, height: size, fontSize: size * 0.36 }}
       aria-hidden
     >
-      {src ? (
+      {url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+        <img src={url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" onError={() => setFailed((f) => [...f, url])} />
       ) : (
         initials(name)
       )}

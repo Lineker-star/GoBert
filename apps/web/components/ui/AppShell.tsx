@@ -67,6 +67,16 @@ function useNav(): NavItem[] {
   ];
 }
 
+/** Where each notification leads (the dashboard by default). */
+const NOTIFICATION_LINK: Record<string, string> = {
+  booking_accepted: "/trips?tab=rides",
+  rental_confirmed: "/trips?tab=rentals",
+  rental_declined: "/trips?tab=rentals",
+  parcel_accepted: "/trips?tab=parcels",
+  parcel_delivered: "/trips?tab=parcels",
+  parcel_code_locked: "/trips?tab=parcels",
+};
+
 export function NotificationBell() {
   const t = useTranslations("notifications");
   const locale = useLocale();
@@ -83,7 +93,7 @@ export function NotificationBell() {
 
   useEffect(() => {
     load();
-    const id = setInterval(load, 20_000);
+    const id = setInterval(() => document.visibilityState === "visible" && load(), 25_000);
     return () => clearInterval(id);
   }, [load]);
 
@@ -128,10 +138,10 @@ export function NotificationBell() {
               <p className="px-4 pb-5 text-sm text-charcoal/50">{t("empty")}</p>
             ) : (
               items.map((n) => (
-                <div key={n.id} className="px-4 py-3 border-t border-grey/60">
-                  <p className="text-sm text-charcoal">{t(`kind.${n.kind}`, n.params)}</p>
-                  <p className="text-xs text-charcoal/45 mt-0.5">{formatDate(n.at, locale, true)}</p>
-                </div>
+                <Link key={n.id} href={`/${locale}${NOTIFICATION_LINK[n.kind] ?? "/dashboard"}`} onClick={() => setOpen(false)} className="block border-t border-grey/60 px-4 py-3 hover:bg-ivory">
+                  <p className="text-sm text-charcoal">{t.has(`kind.${n.kind}`) ? t(`kind.${n.kind}`, n.params) : t("title")}</p>
+                  <p className="text-xs text-charcoal/50 mt-0.5">{formatDate(n.at, locale, true)}</p>
+                </Link>
               ))
             )}
           </div>

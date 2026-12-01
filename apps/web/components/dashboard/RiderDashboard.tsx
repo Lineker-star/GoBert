@@ -1,6 +1,9 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useGeolocation } from "@/hooks/useGeolocation";
+import { useGeolocation, useWakeLock } from "@/hooks/useGeolocation";
+import { shouldSend } from "@/lib/geo-filter";
+import { ProviderReviews } from "@/components/reviews/Reviews";
+import { MediaEditor } from "./MediaEditor";
 import { useLocale, useTranslations } from "next-intl";
 import {
   BadgeCheck,
@@ -109,15 +112,25 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
     setIsOnline(provider.is_online);
   }, [provider.is_online]);
 
-  // Stream the rider's GPS position while online (throttled) so customers can follow them live.
-  const geo = useGeolocation(isOnline);
-  const lastSent = useRef(0);
+  // Live position while online: sent when the rider moves, more often during a trip (so the
+  // customer sees a smooth ride), rarely when standing still (to save battery and data).
+  const geo = useGeolocation(isOnline, { background: true });
+  useWakeLock(isOnline);
+  const onTrip = !!currentId;
+  const lastSent = useRef<{ lat: number; lng: number; at: number } | null>(null);
+  const sending = useRef(false);
   useEffect(() => {
     const pos = geo.position;
-    if (!isOnline || !pos || Date.now() - lastSent.current < 15_000) return;
-    lastSent.current = Date.now();
-    void setOnline(providerId, true, { lat: pos.lat, lng: pos.lng });
-  }, [geo.position, isOnline, providerId]);
+    if (!isOnline || toggling || !pos || pos.accuracy > 500 || sending.current) return;
+    if (!shouldSend(lastSent.current, pos, Date.now(), onTrip)) return;
+    sending.current = true;
+    const previous = lastSent.current;
+    lastSent.current = { lat: pos.lat, lng: pos.lng, at: Date.now() };
+    void setOnline(providerId, true, { lat: pos.lat, lng: pos.lng }).then((ok) => {
+      sending.current = false;
+      if (!ok) lastSent.current = previous; // not received: try again with the next position
+    });
+  }, [geo.position, isOnline, toggling, onTrip, providerId]);
 
   const loadTrips = useCallback(() => getProviderBookings(providerId), [providerId]);
   const { value: trips, refresh: refreshTrips } = usePolling(loadTrips, 8_000, []);
@@ -135,6 +148,15 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
 
   const { incoming } = useIncomingRequests(providerId, isOnline && !currentId);
   const { booking: current } = useBooking(currentId);
+  const [cancelled, setCancelled] = useState(false);
+  const currentStatus = current?.status;
+  // The customer cancelled (or the trip ended elsewhere): free the rider for new requests.
+  useEffect(() => {
+    if (!currentStatus || ACTIVE.includes(currentStatus)) return;
+    if (currentStatus === "cancelled") setCancelled(true);
+    setCurrentId(null);
+    void refreshTrips();
+  }, [currentStatus, refreshTrips]);
   const request: Booking | null = incoming[0] ?? null;
   const requestId = request?.id ?? null;
 
@@ -172,7 +194,7 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
       navigator.geolocation.getCurrentPosition(
         (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
         () => resolve(undefined),
-        { timeout: 6000, maximumAge: 60_000 },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 10_000 },
       );
     });
     const ok = await setOnline(providerId, next, loc);
@@ -187,6 +209,7 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
     setBusy(true);
     const won = await acceptBooking(request.id, providerId).catch(() => false);
     setBusy(false);
+    setCancelled(false);
     if (won) setCurrentId(request.id);
     else setLostRace(true);
   };
@@ -249,7 +272,42 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
           </button>
         </div>
         {toggleError && <p className="mt-3 text-sm text-orange">{toggleError}</p>}
+        {isOnline && (
+          <p className="mt-3 flex items-center gap-2 text-xs font-semibold text-white/80" role="status">
+            <MapPin className="h-4 w-4" />
+            {geo.status === "denied"
+              ? t("dashboard.rider.gpsDenied")
+              : geo.position
+                ? t("dashboard.rider.gpsOk", { meters: Math.round(geo.position.accuracy) })
+                : t("dashboard.rider.gpsWaiting")}
+          </p>
+        )}
       </div>
+
+      {cancelled && !currentId && (
+        <Alert
+          tone="orange"
+          action={
+            <Button size="sm" variant="outline" onClick={() => setCancelled(false)}>
+              OK
+            </Button>
+          }
+        >
+          {t("dashboard.rider.customerCancelled")}
+        </Alert>
+      )}
+      {(!provider.photo || !provider.photos?.length) && !provider.pending_media && (
+        <Alert
+          tone="orange"
+          action={
+            <Button size="sm" href="#photos">
+              {t("photos.add")}
+            </Button>
+          }
+        >
+          {t("photos.missing")}
+        </Alert>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -348,12 +406,22 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
         </section>
       </div>
 
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <MediaEditor provider={provider} onChange={onChange} />
+        <ProviderReviews providerId={providerId} />
+      </div>
+
       {/* Incoming request sheet */}
       {request && countdown > 0 && !currentId && (
         <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-forest/50 backdrop-blur-[2px] p-0 sm:p-4" role="alertdialog" aria-label={t("dashboard.rider.newRequest")}>
           <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-6 shadow-2xl animate-slide-in-bottom">
-            <div className="flex items-center justify-between">
-              <p className="text-lg font-extrabold">{t("dashboard.rider.newRequest")}</p>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-lg font-extrabold">{t(request.direct ? "dashboard.rider.directRequest" : "dashboard.rider.newRequest")}</p>
+                {request.pickup_distance_m != null && (
+                  <p className="text-xs font-semibold text-charcoal/60">{t("dashboard.rider.pickupAt", { distance: formatKm(request.pickup_distance_m, locale) })}</p>
+                )}
+              </div>
               <span className="relative flex h-12 w-12 items-center justify-center">
                 <svg className="absolute inset-0 -rotate-90" viewBox="0 0 36 36" aria-hidden>
                   <circle cx="18" cy="18" r="16" fill="none" stroke="#E8ECE9" strokeWidth="3" />
@@ -473,6 +541,7 @@ export function ExpressJobs({ providerId, parcels, onChange }: { providerId: str
                     </Button>
                   </div>
                 )}
+                {p.status === "in_transit" && p.provider_id === providerId && p.code_locked && <Alert tone="orange">{t("dashboard.express.locked")}</Alert>}
                 {p.status === "in_transit" && p.provider_id === providerId && (
                   <div className="flex gap-2">
                     <Input

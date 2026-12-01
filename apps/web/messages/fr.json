@@ -47,7 +47,12 @@
       "rental_confirmed": "Votre location de {vehicle} est confirmée.",
       "rental_declined": "Votre demande de location pour {vehicle} a été refusée.",
       "parcel_accepted": "{provider} va livrer votre colis.",
-      "parcel_delivered": "Votre colis a été livré à {receiver}."
+      "parcel_delivered": "Votre colis a été livré à {receiver}.",
+      "rate_request": "Merci ! Comment s'est passé votre service avec {provider} ? Donnez votre avis.",
+      "review_received": "Vous avez reçu un nouvel avis : {stars}/5.",
+      "parcel_code_locked": "Trop de codes incorrects pour le colis de {receiver}. Créez un nouveau code.",
+      "media_approved": "Vos nouvelles photos sont validées et visibles par les clients.",
+      "media_rejected": "Vos nouvelles photos n'ont pas été acceptées. Motif : {reason}"
     }
   },
   "roles": {
@@ -75,7 +80,7 @@
       "label": "Prestataire",
       "short": "Société de livraison, location, logistique ou transport",
       "title": "Développez votre entreprise de transport",
-      "desc": "Services de livraison, agences de location de voitures et camions, sociétés de logistique : touchez des clients dans toute la région de l'Est.",
+      "desc": "Services de livraison, agences de location de voitures et camions, sociétés de logistique : touchez des clients dans votre ville et au-delà.",
       "point1": "Mettez votre flotte en location à l'heure ou à la journée",
       "point2": "Recevez des missions de livraison et de fret",
       "point3": "Gérez vos demandes depuis un seul tableau de bord",
@@ -99,7 +104,7 @@
     },
     "express": {
       "name": "Express",
-      "desc": "Colis livrés en moins d'une heure"
+      "desc": "Colis livrés par des livreurs vérifiés"
     },
     "cargo": {
       "name": "Cargo",
@@ -111,7 +116,15 @@
     },
     "logistics": {
       "name": "Logistique",
-      "desc": "Déménagement, fret et approvisionnement"
+      "desc": "Fret, stockage et approvisionnement"
+    },
+    "travel": {
+      "name": "Voyage",
+      "desc": "Bus et transport entre les villes"
+    },
+    "moving": {
+      "name": "Déménagement",
+      "desc": "Camions et équipe pour déménager"
     }
   },
   "vehicleTypes": {
@@ -138,11 +151,19 @@
     },
     "logistics": {
       "name": "Logistique",
-      "desc": "Fret, déménagement, cargo"
+      "desc": "Fret, stockage, cargo"
     },
     "other": {
       "name": "Autre transport",
-      "desc": "Bus, agences, autres"
+      "desc": "Autres services de transport"
+    },
+    "travel_agency": {
+      "name": "Agence de voyage",
+      "desc": "Bus et navettes entre les villes"
+    },
+    "moving": {
+      "name": "Déménagement",
+      "desc": "Particuliers et entreprises"
     }
   },
   "documents": {
@@ -210,7 +231,7 @@
     },
     "badge": "Né à Bertoua · Conçu pour le Cameroun",
     "heroSubtitle": "Motos, taxis, tricycles, camions, location de véhicules et livraison express — par des riders et entreprises locaux vérifiés. Fonctionne même avec une connexion lente.",
-    "heroImageAlt": "Taxi, moto et livreur GoBert à Bertoua",
+    "heroImageAlt": "Taxi, moto et livreur GoBert",
     "ctaBook": "Réserver une course",
     "ctaCreate": "Créer un compte",
     "ctaJoin": "Commencer",
@@ -233,7 +254,7 @@
       }
     },
     "servicesEyebrow": "Une app pour tous vos déplacements",
-    "servicesTitle": "Tout ce qui roule à Bertoua",
+    "servicesTitle": "Tout ce qui roule dans votre ville",
     "servicesSubtitle": "D'une course en moto jusqu'au marché à un camion pour votre chantier — choisissez un service et voyez le prix avant de réserver.",
     "audienceEyebrow": "Trois façons d'utiliser GoBert",
     "audienceTitle": "Qui êtes-vous ?",
@@ -255,7 +276,7 @@
         "desc": "Dès qu'un administrateur vous approuve, vos services deviennent visibles et réservables."
       }
     },
-    "posterAlt": "Bertoua avance avec GoBert",
+    "posterAlt": "Le Cameroun avance avec GoBert",
     "values": {
       "safe": {
         "title": "Sûr & fiable",
@@ -263,7 +284,7 @@
       },
       "local": {
         "title": "Économie locale",
-        "desc": "Les riders et entreprises de Bertoua gagnent plus."
+        "desc": "Les riders et entreprises de votre ville gagnent plus."
       },
       "lowData": {
         "title": "Pensé pour la 2G/3G",
@@ -274,7 +295,7 @@
         "desc": "Prix clairs, mise en relation rapide."
       }
     },
-    "finalTitle": "Bertoua avance avec GoBert !",
+    "finalTitle": "Le Cameroun avance avec GoBert !",
     "finalSubtitle": "Réservez votre première course ou rejoignez-nous comme rider ou prestataire.",
     "footer": {
       "born": "Né à Bertoua. Conçu pour le Cameroun. Prêt pour l'Afrique.",
@@ -285,7 +306,7 @@
   },
   "auth": {
     "sideTitle": "Move. Connect. Go.",
-    "sideSubtitle": "Un seul compte pour vos courses, livraisons et locations à Bertoua et dans la région de l'Est.",
+    "sideSubtitle": "Un seul compte pour vos courses, livraisons et locations dans les villes du Cameroun.",
     "chooseRole": "Rejoindre GoBert",
     "chooseRoleHint": "Comment allez-vous utiliser GoBert ? Ce choix est définitif.",
     "haveAccount": "Vous avez déjà un compte ?",
@@ -346,7 +367,8 @@
       "weak_password": "Le mot de passe doit contenir au moins 8 caractères, dont des lettres et des chiffres.",
       "blocked": "Ce compte est bloqué. Contactez le support GoBert.",
       "method_disabled": "Cette méthode de connexion n'est pas encore disponible. Essayez-en une autre.",
-      "captcha_failed": "La vérification anti-robot a échoué. Rechargez la page et réessayez."
+      "captcha_failed": "La vérification anti-robot a échoué. Rechargez la page et réessayez.",
+      "city_required": "Choisissez votre ville principale."
     },
     "methodLabel": "Méthode de connexion",
     "methods": {
@@ -406,7 +428,7 @@
       "whatsapp": "Numéro WhatsApp",
       "city": "Ville",
       "bio": "Courte présentation",
-      "bioHint": "ex. Mototaxi expérimenté, je connais tous les quartiers de Bertoua.",
+      "bioHint": "ex. Mototaxi expérimenté, je connais tous les quartiers de la ville.",
       "directCalls": "Les clients peuvent m'appeler directement",
       "directCallsHint": "Votre numéro est affiché sur votre profil public. Sinon, les clients vous contactent uniquement via l'app.",
       "vehicle_type": "Type de véhicule",
@@ -453,7 +475,10 @@
       "services": "Choisissez au moins un service.",
       "price": "Saisissez un prix supérieur à 0.",
       "days": "Choisissez au moins un jour.",
-      "hours": "L'heure de fin doit être après l'heure de début."
+      "hours": "L'heure de fin doit être après l'heure de début.",
+      "city": "Choisissez votre ville principale.",
+      "profile_photo": "Cette photo est obligatoire.",
+      "photos": "Ajoutez au moins une photo."
     },
     "upload": "Prendre ou importer une photo",
     "compressing": "Compression de la photo…",
@@ -521,7 +546,7 @@
       "directoryTitle": "Annuaire des prestataires",
       "directoryHint": "{count} prestataires vérifiés en ligne",
       "expressTitle": "Envoyer un colis",
-      "expressHint": "Livré partout à Bertoua en moins d'une heure",
+      "expressHint": "Livré dans votre ville par un livreur vérifié",
       "verifiedNote": "Chaque rider GoBert est vérifié par notre équipe."
     },
     "rider": {
@@ -563,7 +588,13 @@
       "week": {
         "title": "Mes gains sur 7 jours",
         "trips": "{count, plural, =0 {Aucune course terminée} one {# course terminée} other {# courses terminées}}"
-      }
+      },
+      "gpsOk": "GPS actif, précis à ± {meters} m. Gardez GoBert ouvert pour recevoir des courses.",
+      "gpsWaiting": "Recherche du signal GPS…",
+      "gpsDenied": "Localisation bloquée : autorisez-la pour recevoir des courses proches.",
+      "customerCancelled": "Le client a annulé la course. Vous pouvez recevoir de nouvelles demandes.",
+      "directRequest": "Un client vous demande directement !",
+      "pickupAt": "Départ à {distance} de vous"
     },
     "business": {
       "finishTitle": "Terminez l'inscription de votre entreprise",
@@ -589,7 +620,9 @@
       "handOver": "Véhicule remis",
       "returned": "Véhicule rendu",
       "noFleet": "Aucun véhicule en location",
-      "noFleetHint": "Ajoutez vos voitures, minibus ou camions pour recevoir des demandes."
+      "noFleetHint": "Ajoutez vos voitures, minibus ou camions pour recevoir des demandes.",
+      "datesTaken": "Ce véhicule est déjà réservé à ces dates.",
+      "notPossible": "Cette action n'est plus possible. La liste a été actualisée."
     },
     "express": {
       "title": "Missions de livraison",
@@ -599,7 +632,8 @@
       "pickedUp": "Colis récupéré",
       "code": "Code",
       "deliver": "Livrer",
-      "wrongCode": "Code incorrect. Demandez le code à 4 chiffres au destinataire."
+      "wrongCode": "Code incorrect. Demandez le code à 4 chiffres au destinataire.",
+      "locked": "Trop de codes incorrects. Demandez au client (expéditeur) de créer un nouveau code dans l'application."
     }
   },
   "fleet": {
@@ -613,7 +647,8 @@
     "awaiting": "En attente de vérification",
     "hidden": "Masqué",
     "hide": "Masquer",
-    "show": "Afficher"
+    "show": "Afficher",
+    "hasRental": "Ce véhicule a une location confirmée ou en cours. Terminez-la avant de le retirer."
   },
   "profile": {
     "memberSince": "Membre depuis le {date}",
@@ -654,7 +689,6 @@
   "directory": {
     "title": "Annuaire",
     "verifiedOnly": "Uniquement des prestataires vérifiés",
-    "headline": "Trouvez un rider ou une société de transport",
     "subtitle": "Réservez via l'app ou, s'ils l'autorisent, appelez-les ou écrivez-leur sur WhatsApp.",
     "search": "Rechercher par nom ou immatriculation",
     "onlineOnly": "En ligne",
@@ -666,14 +700,23 @@
     "offline": "Hors ligne",
     "openNow": "ouvert",
     "closed": "fermé",
-    "book": "Réserver",
     "seeFleet": "Voir les véhicules",
     "sendParcel": "Envoyer un colis",
     "appOnly": "Contact via l'app uniquement",
     "whatsappText": "Bonjour, je vous ai trouvé sur GoBert.",
     "details": "Offres",
     "signInToContact": "Se connecter pour contacter",
-    "emptyAll": "Aucun prestataire vérifié pour le moment. Revenez bientôt !"
+    "emptyAll": "Aucun prestataire vérifié pour le moment. Revenez bientôt !",
+    "headlineCity": "Riders et services à {city}",
+    "headlineAll": "Riders et services au Cameroun",
+    "subtitleGps": "Ville trouvée par GPS. Changez de ville pour découvrir les services ailleurs.",
+    "emptyCity": "Aucun prestataire vérifié à {city} pour le moment.",
+    "emptyCityHint": "Essayez une autre ville.",
+    "seeAllCities": "Voir toutes les villes",
+    "results": "{count, plural, one {# prestataire} other {# prestataires}}",
+    "more": "Afficher plus",
+    "bookRider": "Réserver ce rider",
+    "contact": "Voir et contacter"
   },
   "booking": {
     "reviewTitle": "Vérifiez votre course",
@@ -736,7 +779,8 @@
     "expiredHint": "Aucun rider n'a accepté à temps. Réessayez ou appelez un prestataire de l'annuaire.",
     "tryAgain": "Réessayer",
     "signInToRate": "La notation des riders est réservée aux utilisateurs connectés. Connectez-vous — ce trajet reste dans votre historique.",
-    "signInToRateCta": "Se connecter pour noter"
+    "signInToRateCta": "Se connecter pour noter",
+    "lookingDirect": "{name} reçoit votre demande en premier. Sans réponse rapide, elle est proposée aux autres riders proches."
   },
   "rent": {
     "title": "Louer un véhicule",
@@ -776,11 +820,12 @@
       "active": "Bonne location. Roulez prudemment !",
       "completed": "Merci d'avoir loué avec GoBert.",
       "cancelled": "Vous avez annulé cette demande."
-    }
+    },
+    "emptyCity": "Aucun véhicule disponible à {city} pour le moment."
   },
   "express": {
     "title": "GoBert Express",
-    "headline": "Envoyez un colis partout à Bertoua",
+    "headline": "Envoyez un colis dans votre ville",
     "subtitle": "Un livreur vérifié le récupère et le livre. Le destinataire donne un code pour confirmer la livraison.",
     "route": "Trajet",
     "from": "Récupérer à",
@@ -797,7 +842,7 @@
     "fareNote": "Le prix final dépend de la distance. Payez le livreur à l'enlèvement.",
     "namesRequired": "Saisissez les noms de l'expéditeur et du destinataire.",
     "phonesRequired": "Saisissez des numéros valides pour l'expéditeur et le destinataire.",
-    "placesRequired": "Saisissez les lieux d'enlèvement et de livraison.",
+    "placesRequired": "Choisissez les lieux d'enlèvement et de livraison dans la liste proposée.",
     "otp": "Code de livraison",
     "otpHint": "Ne partagez ce code qu'avec le destinataire. Le livreur en a besoin pour finaliser la livraison.",
     "newParcel": "Envoyer un autre colis",
@@ -807,7 +852,10 @@
       "in_transit": "Votre colis est en route",
       "delivered": "Colis livré !",
       "cancelled": "Livraison annulée"
-    }
+    },
+    "placesHint": "Écrivez un lieu, puis choisissez-le dans la liste.",
+    "codeLocked": "Trop de codes incorrects : la livraison est bloquée. Créez un nouveau code et donnez-le au destinataire.",
+    "newCode": "Créer un nouveau code"
   },
   "map": {
     "loading": "Chargement de la carte…",
@@ -898,15 +946,105 @@
     "hint": "Écrivez un lieu, touchez la carte, déplacez une épingle ou utilisez le GPS. Aucun compte requis.",
     "approx": "distance approximative",
     "book": "Réserver {vehicle} · {price}",
-    "noAccount": "Aucun compte requis — réservez en invité."
+    "noAccount": "Aucun compte requis — réservez en invité.",
+    "forOther": "Pour quelqu'un d'autre",
+    "forOtherHint": "Indiquez qui voyage et où le rider doit passer. Votre position n'est pas utilisée.",
+    "otherName": "Nom du passager",
+    "otherPhone": "Téléphone du passager",
+    "otherRequired": "Saisissez le nom et le téléphone du passager.",
+    "samePlace": "Le départ et la destination sont au même endroit.",
+    "riderFirst": "Votre demande lui sera proposée en premier, s'il est assez proche du départ.",
+    "riderOffline": "Hors ligne pour le moment : votre demande ira aux riders proches.",
+    "riderOtherVehicle": "Ce rider n'a pas ce type de véhicule : votre demande ira aux riders proches.",
+    "riderRemove": "Ne plus demander ce rider",
+    "accuracyGood": "Position GPS précise à ± {meters} m",
+    "accuracyPoor": "Position approximative (± {meters} m). Vérifiez l'épingle verte et déplacez-la si besoin.",
+    "locating": "Recherche de votre position…",
+    "gpsSearching": "Signal GPS faible, nouvelle tentative en cours. Vous pouvez aussi saisir un lieu.",
+    "gpsOff": "Localisation désactivée : la carte montre {city}. Saisissez un départ ou choisissez une autre ville.",
+    "gpsBlocked": "La localisation est bloquée. Autorisez-la dans les réglages du téléphone ou du navigateur, ou saisissez un lieu.",
+    "abroad": "Vous semblez être hors du Cameroun. Choisissez une ville et le lieu de départ."
   },
   "providerPage": {
     "notFound": "Ce prestataire n'est pas disponible.",
     "trips": "{count, plural, one {# course} other {# courses}}",
     "lockedTitle": "Connectez-vous pour voir les offres et contacter",
-    "lockedHint": "Tarifs, flotte, avis, téléphone et WhatsApp sont visibles une fois connecté. Réserver une course ne demande pas de compte.",
-    "signIn": "Se connecter ou créer un compte",
-    "reviews": "Avis",
-    "noReviews": "Pas encore d'avis."
+    "lockedHint": "Tarifs, flotte, téléphone et WhatsApp sont visibles une fois connecté. Réserver une course ne demande pas de compte.",
+    "signIn": "Se connecter ou créer un compte"
+  },
+  "city": {
+    "title": "Choisir une ville",
+    "search": "Rechercher une ville ou une région",
+    "change": "Ville : {city}. Changer",
+    "auto": "Utiliser ma position (GPS)",
+    "autoFound": "Vous êtes à {city}",
+    "autoHint": "GoBert trouve votre ville automatiquement",
+    "all": "Toutes les villes",
+    "main": "Grandes villes",
+    "none": "Aucune ville trouvée.",
+    "count": "{count, plural, one {# prestataire} other {# prestataires}}",
+    "field": "Ville principale",
+    "choose": "Choisissez votre ville",
+    "useDetected": "Utiliser ma position : {city}",
+    "hintCustomer": "La ville où vous vivez. Vous pourrez réserver partout.",
+    "hintProvider": "La ville où vous travaillez : les clients vous y trouveront."
+  },
+  "photos": {
+    "title": "Photos",
+    "gallery": "Photos de {name}",
+    "open": "Agrandir la photo {n} sur {total}",
+    "alt": "{name}, photo {n}",
+    "close": "Fermer",
+    "previous": "Photo précédente",
+    "next": "Photo suivante",
+    "remove": "Retirer la photo {n}",
+    "add": "Ajouter une photo",
+    "uploading": "Envoi…",
+    "failed": "L'envoi de la photo a échoué. Vérifiez votre connexion ou essayez une autre photo.",
+    "profile": "Votre photo de profil",
+    "profileHint": "Votre visage, bien éclairé et sans lunettes de soleil. Les clients la voient avant de réserver.",
+    "logo": "Logo ou photo de l'entreprise",
+    "logoHint": "Les clients la voient dans l'annuaire.",
+    "vehicle": "Photos de votre véhicule",
+    "service": "Photos de vos véhicules ou de votre service",
+    "fleet": "Photo du véhicule",
+    "galleryHint": "Au moins 1 photo, {max} au maximum. Montrez l'extérieur et l'intérieur. N'ajoutez pas de document.",
+    "summary": "{count, plural, =0 {Aucune photo} one {# photo} other {# photos}}",
+    "editTitle": "Vos photos",
+    "missing": "Ajoutez votre photo de profil et une photo de votre véhicule ou service : les clients réservent plus volontiers quand ils vous voient.",
+    "pending": "Vos nouvelles photos attendent la validation d'un administrateur. Les clients voient encore les anciennes.",
+    "saved": "Photos enregistrées.",
+    "bothRequired": "Ajoutez une photo de profil et au moins une photo de votre véhicule ou service.",
+    "sendForReview": "Envoyer pour validation",
+    "save": "Enregistrer",
+    "cancel": "Annuler"
+  },
+  "reviews": {
+    "heading": "Avis des clients",
+    "none": "Pas encore d'avis.",
+    "count": "{count, plural, one {# avis} other {# avis}}",
+    "more": "Voir plus d'avis",
+    "kind": {
+      "trip": "Course",
+      "rental": "Location",
+      "parcel": "Livraison"
+    },
+    "title": "Comment s'est passé votre service avec {name} ?",
+    "stars": "{count, plural, one {# étoile} other {# étoiles}}",
+    "comment": "Votre commentaire (facultatif)",
+    "public": "Votre avis est public, avec votre prénom. Les numéros, e-mails et liens sont masqués.",
+    "submit": "Publier mon avis",
+    "thanks": "Merci pour votre avis !",
+    "refused": "Ce service ne peut pas être noté.",
+    "signIn": "Connectez-vous pour laisser un avis. Vos réservations d'invité seront rattachées à votre compte.",
+    "signInCta": "Se connecter ou créer un compte",
+    "toRate": "À noter",
+    "reminder": "{count, plural, one {# service à noter} other {# services à noter}}"
+  },
+  "errors": {
+    "rateLimited": "Trop de demandes en peu de temps. Réessayez un peu plus tard.",
+    "outsideArea": "GoBert fonctionne uniquement au Cameroun. Choisissez un lieu au Cameroun.",
+    "cityRequired": "Choisissez votre ville principale.",
+    "pendingRequest": "Vous avez déjà des demandes en attente. Patientez ou annulez-en une."
   }
 }

@@ -1,19 +1,17 @@
 "use client";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getIncomingForProvider, type Booking } from "@/lib/booking-api";
 
+/**
+ * Trip requests for an online rider. Each call also tells the server the rider is reachable,
+ * so it keeps running in the background. The next call starts only after the previous one
+ * ends, so slow networks never pile up requests.
+ */
 export function useIncomingRequests(providerId: string | null, enabled: boolean) {
   const [incoming, setIncoming] = useState<Booking[]>([]);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const poll = useCallback(async () => {
-    if (!providerId) return;
-    try {
-      const list = await getIncomingForProvider(providerId);
-      setIncoming(list);
-    } catch {
-      // ignore
-    }
+    if (providerId) setIncoming(await getIncomingForProvider(providerId));
   }, [providerId]);
 
   useEffect(() => {
@@ -21,12 +19,20 @@ export function useIncomingRequests(providerId: string | null, enabled: boolean)
       setIncoming([]);
       return;
     }
-    poll();
-    timer.current = setInterval(poll, 2000);
-    return () => {
-      if (timer.current) clearInterval(timer.current);
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const loop = async () => {
+      const list = await getIncomingForProvider(providerId).catch(() => null);
+      if (!active) return;
+      if (list) setIncoming(list);
+      timer = setTimeout(loop, 3000);
     };
-  }, [providerId, enabled, poll]);
+    void loop();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [providerId, enabled]);
 
   return { incoming, refresh: poll };
 }

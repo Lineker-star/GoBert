@@ -38,10 +38,12 @@ export async function PATCH(req: NextRequest, { params }: RouteCtx) {
     price_per_day_xaf?: number;
     price_per_hour_xaf?: number;
     with_driver?: boolean;
+    photo?: string;
   }>(req);
   if (!owned(id, b.user) || !b.vehicle_id) return bad("forbidden", 403);
   const patch: Parameters<typeof updateRentalVehicle>[2] = {};
   if (typeof b.available === "boolean") patch.available = b.available;
+  if (b.photo?.startsWith("data:image/")) patch.photo = b.photo;
   if (typeof b.with_driver === "boolean") patch.with_driver = b.with_driver;
   if (Number(b.price_per_day_xaf) > 0) patch.price_per_day_xaf = Math.round(Number(b.price_per_day_xaf));
   if (Number(b.price_per_hour_xaf) > 0) patch.price_per_hour_xaf = Math.round(Number(b.price_per_hour_xaf));
