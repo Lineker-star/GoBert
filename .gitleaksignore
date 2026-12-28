@@ -1,0 +1,3 @@
+# Reviewed false positives (cache name API_CACHE in the service worker, not a key). One line per finding.
+433568f7ebc39699f09a38b150172a4ca1de7a18:apps/web/public/sw.js:generic-api-key:6
+a16ee5222d08b91265d73d7234f6251c5f119e11:apps/web/public/sw.js:generic-api-key:5

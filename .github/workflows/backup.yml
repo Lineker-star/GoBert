@@ -1,0 +1,97 @@
+# Daily encrypted backup of the production database, with a real restore test in the same run.
+# Started by hand or by schedule, never by a pull request.
+# Needs two repository secrets, created by the owner (docs/hardening is private, see docs/BACKUP.md):
+#   SUPABASE_DB_URL    the "Session pooler" connection string of the GoBert project
+#   BACKUP_PASSPHRASE  long passphrase, also kept in the owner's password manager
+# Only row counts are compared; no row content is ever printed. Counts are printed only while the
+# repository is private (on a public repo anyone can read the logs).
+name: backup
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "15 1 * * *" # 02:15 in Cameroon
+permissions:
+  contents: read
+concurrency:
+  group: backup
+  cancel-in-progress: false
+env:
+  SUPABASE_CLI_VERSION: "3.7.0"
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      SHOW_COUNTS: ${{ github.event.repository.private }}
+    steps:
+      - name: Secrets present
+        run: |
+          [ -n "$SUPABASE_DB_URL" ] || { echo "::error::Add the SUPABASE_DB_URL secret (Session pooler string). See docs/BACKUP.md"; exit 1; }
+          [ "${#BACKUP_PASSPHRASE}" -ge 24 ] || { echo "::error::Add a BACKUP_PASSPHRASE secret of at least 24 characters. See docs/BACKUP.md"; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with: { version: "${{ env.SUPABASE_CLI_VERSION }}" }
+
+      - name: Dump roles, schema and data
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/dump"
+          cd "$RUNNER_TEMP/dump"
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f roles.sql --role-only
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f schema.sql
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f data.sql --use-copy --data-only
+          ls -l
+
+      - name: Row counts in production (read only)
+        run: psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -F '|' -f supabase/checks/row_counts.sql > "$RUNNER_TEMP/prod-counts.txt"
+
+      - name: Restore into an empty Supabase of the same Postgres version
+        run: |
+          mkdir -p "$RUNNER_TEMP/restore" && cd "$RUNNER_TEMP/restore"
+          supabase init --force >/dev/null
+          prod_major=$(psql "$SUPABASE_DB_URL" -At -c "show server_version_num" | cut -c1-2)
+          sed -i "s/^major_version = .*/major_version = $prod_major/" supabase/config.toml
+          supabase db start
+          LOCAL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          "$GITHUB_WORKSPACE/scripts/lab/guard.sh" "$LOCAL"
+          start=$(date +%s)
+          psql "$LOCAL" --single-transaction -v ON_ERROR_STOP=1 -q \
+            -f "$RUNNER_TEMP/dump/roles.sql" -f "$RUNNER_TEMP/dump/schema.sql" \
+            -c 'set session_replication_role = replica' -f "$RUNNER_TEMP/dump/data.sql" > /dev/null
+          echo "restore took $(( $(date +%s) - start )) s"
+          psql "$LOCAL" -v ON_ERROR_STOP=1 -At -F '|' -f "$GITHUB_WORKSPACE/supabase/checks/row_counts.sql" > "$RUNNER_TEMP/restored-counts.txt"
+
+      - name: Compare row counts
+        run: |
+          if diff -q "$RUNNER_TEMP/prod-counts.txt" "$RUNNER_TEMP/restored-counts.txt" > /dev/null; then
+            echo "Restore test passed: $(wc -l < "$RUNNER_TEMP/prod-counts.txt") tables, same number of rows in each."
+            [ "$SHOW_COUNTS" = "true" ] && cat "$RUNNER_TEMP/prod-counts.txt"
+            exit 0
+          fi
+          echo "::error::Restored database differs from production in these tables:"
+          diff "$RUNNER_TEMP/prod-counts.txt" "$RUNNER_TEMP/restored-counts.txt" | grep -E '^[<>]' | cut -d'|' -f1 | sort -u
+          exit 1
+
+      - name: Storage files (not in the dump)
+        run: |
+          psql "$SUPABASE_DB_URL" -At -c "select b.id || ': ' || count(o.id) || ' files' from storage.buckets b left join storage.objects o on o.bucket_id = b.id group by b.id order by 1"
+
+      - name: Encrypt, then delete the readable copy
+        run: |
+          cd "$RUNNER_TEMP"
+          name="gobert-db-$(date -u +%Y%m%d-%H%M).tar.gz.gpg"
+          tar -czf - -C dump . | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --symmetric --cipher-algo AES256 -o "$name" 3<<<"$BACKUP_PASSPHRASE"
+          rm -rf dump prod-counts.txt restored-counts.txt
+          mkdir -p out && mv "$name" out/
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gobert-db-backup
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+          if-no-files-found: error

@@ -2,7 +2,7 @@
 -- Impersonates users by setting the JWT claims PostgREST would set, runs every flow
 -- through the real RPCs as role `authenticated`, and ALWAYS ends with an exception so
 -- the whole transaction rolls back (nothing is left behind).
---   supabase db query --remote=<ref> --yes -f supabase/tests/e2e_rollback.sql
+--   supabase db query --remote=<ref> --yes -f supabase/checks/e2e_rollback.sql
 do $$
 declare
   c uuid := gen_random_uuid();   -- registered customer
@@ -71,13 +71,19 @@ begin
   n := n + 1; if j ->> 'verification_status' <> 'pending' then fails := fails + 1; out := out || ' FAIL:pending'; end if;
   n := n + 1; if set_online(true, 4.5776, 13.6848) then fails := fails + 1; out := out || ' FAIL:pending-online'; end if;
 
-  -- self-approval must be impossible (no write policy on providers)
-  update providers set verification_status = 'approved' where id = rp;
-  get diagnostics cnt = row_count;
+  -- self-approval must be impossible: refused outright (no write right) or 0 rows (no write policy)
+  begin
+    update providers set verification_status = 'approved' where id = rp;
+    get diagnostics cnt = row_count;
+  exception when insufficient_privilege then cnt := 0;
+  end;
   n := n + 1; if cnt <> 0 then fails := fails + 1; out := out || ' FAIL:self-approve'; end if;
   -- self-promotion to admin must be impossible
-  update profiles set role = 'admin' where user_id = r;
-  get diagnostics cnt = row_count;
+  begin
+    update profiles set role = 'admin' where user_id = r;
+    get diagnostics cnt = row_count;
+  exception when insufficient_privilege then cnt := 0;
+  end;
   n := n + 1; if cnt <> 0 then fails := fails + 1; out := out || ' FAIL:self-admin'; end if;
 
   -- invisible to the public while pending
