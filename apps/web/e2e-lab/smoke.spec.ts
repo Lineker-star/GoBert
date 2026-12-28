@@ -2,9 +2,11 @@
 // Run only by the `e2e` job of .github/workflows/test-lab.yml (BASE_URL must be localhost).
 import { expect, test, type Page } from "@playwright/test";
 
+const SIGN_IN_LINK = { fr: "Se connecter", en: "Sign in" };
+
 const TEXT = {
-  fr: { whereTo: "Où allez-vous ?", town: "Riders et services à Bertoua", book: /^Réserver Moto · [\d\s  .,]+FCFA$/, hospital: "Hôpital Régional", signIn: /connect|compte/i },
-  en: { whereTo: "Where to?", town: "Riders and services in Bertoua", book: /^Book Moto · [\d\s  .,]+FCFA$/, hospital: "Hôpital Régional", signIn: /sign in|account/i },
+  fr: { whereTo: "Où allez-vous ?", town: "Riders et services à Bertoua", book: /^Réserver Moto · [\d\s  .,]+FCFA$/, hospital: "Hôpital Régional", join: "Rejoindre GoBert", signInLink: SIGN_IN_LINK.fr },
+  en: { whereTo: "Where to?", town: "Riders and services in Bertoua", book: /^Book Moto · [\d\s  .,]+FCFA$/, hospital: "Hôpital Régional", join: "Join GoBert", signInLink: SIGN_IN_LINK.en },
 } as const;
 
 /** Nothing leaves the lab machine: public map, search and routing services are blocked. */
@@ -39,11 +41,14 @@ for (const locale of ["fr", "en"] as const) {
     expect(errors).toEqual([]);
   });
 
-  test(`${locale}: sign-in page loads`, async ({ page }) => {
+  test(`${locale}: sign-in page loads and leads to the phone form`, async ({ page }) => {
     const errors: string[] = [];
     await localOnly(page, errors);
     const res = await page.goto(`/${locale}/auth`);
     expect(res?.status()).toBe(200);
+    // First screen: new users choose an account type; existing users follow the sign-in link.
+    await expect(page.getByRole("heading", { name: t.join })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: t.signInLink, exact: true }).click();
     await expect(page.locator("#phone")).toBeVisible({ timeout: 20_000 });
     expect(errors).toEqual([]);
   });

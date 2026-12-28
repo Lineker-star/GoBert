@@ -30,7 +30,7 @@ select kind, name, md5(detail) as hash, detail from (
   select 'function', p.oid::regprocedure::text,
          'definer=' || p.prosecdef || ' config=' || coalesce(p.proconfig::text, '') || ' returns=' || pg_get_function_result(p.oid)
          || ' anon=' || has_function_privilege('anon', p.oid, 'execute') || ' auth=' || has_function_privilege('authenticated', p.oid, 'execute')
-         || ' body=' || md5(coalesce(p.prosrc, ''))
+         || ' body=' || md5(replace(coalesce(p.prosrc, ''), chr(13), ''))
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.oid not in (select objid from ext)
   union all
