@@ -73,18 +73,22 @@ jobs:
       - name: pgTAP database tests
         run: supabase test db
       - name: End-to-end database checks (always rolled back)
+        if: success() || failure()
         run: |
           out=$(psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/checks/e2e_rollback.sql 2>&1 || true)
           echo "$out" | grep -E "E2E RESULT" || { echo "$out" | tail -20; exit 1; }
           echo "$out" | grep -q "ALL PASSED"
       - name: Schema fingerprint (to compare with the hosted database)
+        if: success() || failure()
         run: |
           mkdir -p lab-out
           psql "$DB_URL" -At -F '|' -f supabase/checks/schema_fingerprint.sql > lab-out/lab-fingerprint.txt
           wc -l lab-out/lab-fingerprint.txt
       - name: Fake data loads
+        if: success() || failure()
         run: scripts/lab/seed.sh
-      - uses: actions/upload-artifact@v4
+      - if: success() || failure()
+        uses: actions/upload-artifact@v4
         with:
           name: lab-fingerprint
           path: lab-out/

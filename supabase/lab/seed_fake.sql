@@ -21,7 +21,7 @@ end $$;
 -- ------------------------------------------------------------------ accounts
 create temp table fake_users as
   select gen_random_uuid() as id, kind, i,
-         '+23760000' || lpad((case kind when 'customer' then 0 when 'rider' then 300 when 'business' then 500 else 700 end + i)::text, 4, '0') as phone,
+         '+23760000' || lpad((case kind when 'customer' then 0 when 'rider' then 300 when 'business' then 500 when 'admin' then 700 else 800 end + i)::text, 4, '0') as phone,
          kind || i || '@example.test' as email
     from (select 'customer' as kind, generate_series(1, 200) as i
           union all select 'rider', generate_series(1, 100)
