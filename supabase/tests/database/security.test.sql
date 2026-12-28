@@ -1,7 +1,7 @@
 -- Database-wide security rules (pgTAP). Runs in the Test Lab with `supabase test db`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(7);
+select plan(9);
 
 create temp view ours as
   select c.oid, c.relname, c.relkind, c.relrowsecurity, c.reloptions
@@ -40,6 +40,16 @@ select is_empty($$ select t || ' ' || r from unnest(array['push_subscriptions', 
 select is_empty($$ select r from unnest(array['anon', 'authenticated']) r
                     where has_column_privilege(r, 'public.parcels', 'otp', 'select') $$,
   'nobody reads delivery codes directly');
+
+select is_empty($$ select c.relname from ours c where c.relkind in ('r', 'p')
+                     and (has_table_privilege('anon', c.oid, 'insert') or has_table_privilege('anon', c.oid, 'update') or has_table_privilege('anon', c.oid, 'delete')) $$,
+  'visitors hold no write right on any table');
+
+select is_empty($$ select c.relname from ours c where c.relkind in ('r', 'p')
+                     and (has_table_privilege('authenticated', c.oid, 'insert') or has_table_privilege('authenticated', c.oid, 'update') or has_table_privilege('authenticated', c.oid, 'delete'))
+                     and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
+                                       and p.cmd in ('INSERT', 'UPDATE', 'DELETE', 'ALL') and p.roles && array['authenticated', 'public']::name[]) $$,
+  'signed-in users hold write rights only where a write policy exists');
 
 select * from finish();
 rollback;
