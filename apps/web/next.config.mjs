@@ -13,7 +13,9 @@ const supabaseHost = (() => {
     return "";
   }
 })();
-const sb = supabaseHost ? `https://${supabaseHost} wss://${supabaseHost}` : "";
+// Plain http only for a database on this machine (the Test Lab); anything else stays https.
+const localDb = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(supabaseHost);
+const sb = supabaseHost ? (localDb ? `http://${supabaseHost} ws://${supabaseHost}` : `https://${supabaseHost} wss://${supabaseHost}`) : "";
 
 // Optional replacements for the public map services (see lib/map-services.ts).
 const origin = (url) => {
@@ -36,7 +38,7 @@ const csp = [
   `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${isDev ? " 'unsafe-eval'" : ""}`,
   "frame-src https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://i.pravatar.cc ${mapOrigins} ${supabaseHost ? `https://${supabaseHost}` : ""}`,
+  `img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://i.pravatar.cc ${mapOrigins} ${supabaseHost ? `${localDb ? "http" : "https"}://${supabaseHost}` : ""}`,
   "font-src 'self' data:",
   `connect-src 'self' ${sb} ${mapOrigins} https://router.project-osrm.org https://nominatim.openstreetmap.org https://photon.komoot.io https://tile.openstreetmap.org https://challenges.cloudflare.com${isDev ? " ws: http://localhost:*" : ""}`,
   "worker-src 'self' blob:",
