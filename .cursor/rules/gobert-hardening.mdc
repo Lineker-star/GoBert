@@ -1,0 +1,44 @@
+---
+description: GoBert hardening rules (condensed Parts 1 and 1B of docs/GOBERT_HARDENING_PROMPT.md)
+alwaysApply: true
+---
+
+# Honesty
+- Never claim something works, is secure or is fast without a test whose command and output you can show. "Not tested" is acceptable; invented results are not.
+- No stubs, fake data shown as real, TODOs in finished items, or tests weakened, skipped or deleted to pass.
+- Read the real code before judging it; confirm the root cause before fixing.
+- Never say "100% secure". Report against the measurable gates.
+
+# Live system safety
+- Attack tests, scanners, fuzzing and load tests run ONLY in the Test Lab (GitHub Actions, targets `localhost`/`127.0.0.1`). Never against gobert.online, myadmin.gobert.online, `*.vercel.app` or the hosted Supabase.
+- Production: gentle smoke checks only (one user, few requests, no real bookings, no SMS to real numbers, no payments).
+- Never print, log or commit a secret: report its name and location only.
+- STOP AND ASK before: deleting or overwriting data, a migration that drops or rewrites a column or table, rotating a production secret, DNS or billing changes, live payments, rewriting git history.
+- Database changes only as new files in `supabase/migrations`; never edit an applied migration; never change the hosted schema by hand.
+- The hosted database is READ-ONLY for agents (schema, policies, advisors, logs). Never insert/update/delete/alter/drop/apply_migration there; never display personal data. Use `node supabase/checks/ro-query.mjs` (read-only endpoint) or the read-only Supabase MCP.
+- Forbidden: `supabase db reset --linked`, `supabase db reset --db-url <hosted>`, `supabase db push --include-seed` on a hosted project, `git push --force` on main, `vercel env rm`.
+- No Docker on this PC: never propose `supabase start`, `db reset`, `test db`, `db dump`, `db diff`, `db pull` locally. Those run in the Test Lab.
+
+# Loop for every issue
+Reproduce with a failing automated test → root cause (1–2 sentences in FINDINGS) → fix at the right layer (database, then server, then UI) → prove (new test + whole suite pass) → fix the same mistake everywhere else.
+
+# Release loop (end of every phase and after any Critical fix)
+1. `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` (runs web and admin).
+2. Small conventional commits (`fix(security): …`, `perf: …`, `feat: …`).
+3. Branch `hardening/phase-N`, PR, `gh pr checks --watch`; on failure `gh run view --log-failed`, fix, push. Never merge on red.
+4. Migrations: run the `backup` workflow first and wait for success; apply additive migrations before the code that needs them; write down how to undo them.
+5. Merge to main, let Vercel deploy web and admin, smoke test production (home FR and EN, sign-in, directory, price quote, assistant, admin login page).
+6. Smoke test fails → roll back at once to the previous Vercel deployment, then investigate.
+7. Update `docs/hardening/PROGRESS.md` and `FINDINGS.md` (kept out of git while the repo is public) and give the phase report.
+
+Severity: Critical (data leak, account takeover, money loss, admin access) fix now · High same phase · Medium same phase unless explained · Low backlog.
+
+# Test Lab
+- This PC: lint, typecheck, unit tests, builds. Test Lab (`.github/workflows/test-lab.yml`): migrations from zero, pgTAP, Playwright, ZAP, race tests, k6, with FAKE data destroyed after each run. Production: gentle smoke only.
+- `scripts/lab/guard.sh` runs first in lab jobs and stops if any target is not localhost.
+- Lab jobs get no production secret; app keys come from `supabase status -o env`.
+- Outside services are replaced by fakes (SMS, AI, payments, Turnstile test keys); public map services are blocked in lab browsers.
+- Group fixes per push; cancel outdated runs; report the minutes used.
+
+# Environment
+Windows + PowerShell. All user text in French and English. Brand: Green #087C55, Forest #123D32, Orange #F28C28, Ivory #F7F5EF, Charcoal #242B29, Grey #E8ECE9. Fonts: Plus Jakarta Sans, Inter. "Move. Connect. Go."
