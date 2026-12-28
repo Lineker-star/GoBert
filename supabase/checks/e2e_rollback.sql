@@ -2,7 +2,7 @@
 -- Impersonates users by setting the JWT claims PostgREST would set, runs every flow
 -- through the real RPCs as role `authenticated`, and ALWAYS ends with an exception so
 -- the whole transaction rolls back (nothing is left behind).
---   supabase db query --remote=<ref> --yes -f supabase/tests/e2e_rollback.sql
+--   supabase db query --remote=<ref> --yes -f supabase/checks/e2e_rollback.sql
 do $$
 declare
   c uuid := gen_random_uuid();   -- registered customer

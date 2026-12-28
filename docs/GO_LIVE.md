@@ -6,7 +6,7 @@
 - [x] Security checks run; mutable search_path fixed (0003). Remaining by design: public read RPCs callable by guests, deny-all tables written only via functions, extensions (postgis, pg_trgm, vector) in `public`.
 - [x] Auth pushed with `supabase config push`: anonymous sign-ins, phone sign-up, 8-char letters+digits passwords, 60 s SMS throttle, /auth redirect URLs. Email confirmation and TOTP were already on.
 - [x] Both apps on the live database (`NEXT_PUBLIC_USE_MOCKS=false`); admin served only under the secret `ADMIN_BASE_PATH` in apps/admin/.env.local.
-- [x] `supabase/tests/e2e_rollback.sql`: 41/41 checks on the live DB (always rolls back). `apps/web/scripts/shoot-live.mjs`: 14/14 live UI checks.
+- [x] `supabase/checks/e2e_rollback.sql`: 41/41 checks on the live DB (always rolls back). `apps/web/scripts/shoot-live.mjs`: 14/14 live UI checks.
 - [ ] SMS: free Android gateway hook deployed (`send-sms-hook`); needs SMSGATE_USERNAME / SMSGATE_PASSWORD / SEND_SMS_HOOK_SECRET secrets + Auth Hooks → Send SMS.
 - [x] Cloudflare Turnstile in both apps (site key in Vercel env). [ ] Final switch: Supabase → Attack Protection → CAPTCHA → Turnstile secret key.
 - [x] Custom SMTP (Brevo, noreply@gobert.online) and GoBert-branded auth emails.
