@@ -13,3 +13,13 @@ node_modules/
 
 # Supabase personal access token for the GoBert account (never commit)
 .supabase-token
+
+# Hardening notes describe weaknesses: never in git while the repository is public.
+docs/hardening/
+docs/GOBERT_HARDENING_PROMPT.md
+GOBERT_HARDENING_PROMPT.md
+
+# Test Lab outputs
+apps/web/playwright-report/
+apps/web/test-results/
+lab-out/
