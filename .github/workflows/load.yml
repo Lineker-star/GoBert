@@ -56,7 +56,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm run build
-          nohup pnpm start -p 3000 > ../../next.log 2>&1 &
+          nohup pnpm exec next start -p 3000 > ../../next.log 2>&1 &
           for i in $(seq 60); do curl -sf -o /dev/null "$BASE_URL/fr" && exit 0; sleep 2; done
           cat ../../next.log; exit 1
       - name: k6 ${{ inputs.scenario }}

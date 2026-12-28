@@ -89,7 +89,7 @@ select c.id, 'Test Customer ' || c.i, c.phone,
        case when s.status = 'completed' and g % 3 = 0 then 3 + g % 3 end
   from generate_series(1, 2000) g
   join lateral (select * from fake_users where kind = 'customer' and i = 1 + g % 200) c on true
-  join lateral (select * from fake_providers where kind = 'rider' and status = 'approved' order by i offset g % 60 limit 1) r on true
+  join lateral (select * from fake_providers where kind = 'rider' and status = 'approved' order by i offset g % (select count(*) from fake_providers where kind = 'rider' and status = 'approved') limit 1) r on true
   join lateral (select (array['completed', 'completed', 'completed', 'completed', 'cancelled', 'expired', 'completed', 'cancelled'])[1 + g % 8] as status) s on true
   join towns t on t.name = r.town;
 
@@ -111,7 +111,7 @@ select v.id, 'TestCar M' || v.i, v.provider_id, c.id, 'Test Customer ' || c.i, c
        current_date + g, current_date + g + 1, 2 * (12000 + 3000 * v.i), 20000,
        (array['requested', 'confirmed', 'completed', 'declined', 'cancelled'])[1 + g % 5]
   from generate_series(1, 50) g
-  join lateral (select * from fake_vehicles order by provider_id, i offset g * 2 limit 1) v on true
+  join lateral (select * from fake_vehicles order by provider_id, i offset (g - 1) * 2 limit 1) v on true
   join lateral (select * from fake_users where kind = 'customer' and i = 1 + (g * 7) % 200) c on true;
 
 do $$ begin
