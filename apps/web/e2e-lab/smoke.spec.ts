@@ -34,7 +34,7 @@ for (const locale of ["fr", "en"] as const) {
     const errors: string[] = [];
     await localOnly(page, errors);
     await page.goto(`/${locale}/directory`);
-    await expect(page.getByText(t.town)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(t.town).first()).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('a[href*="/providers/"]').first()).toBeVisible({ timeout: 20_000 });
     // Visitors never get phone links.
     await expect(page.locator('a[href^="tel:"]')).toHaveCount(0);
