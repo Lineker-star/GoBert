@@ -5,3 +5,4 @@ allowBuilds:
   "@swc/core": false
 overrides:
   postcss: ">=8.5.23"
+  "minimatch@>=11.0.6 <11.0.10": ">=11.0.10 <12"

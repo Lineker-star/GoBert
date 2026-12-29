@@ -31,7 +31,7 @@
         "eslint": "^8.0.0",
         "eslint-config-next": "15.5.31",
         "typescript": "^5.6.0",
-        "vitest": "^2.0.0"
+        "vitest": "^4.1.12"
     },
     "pnpm": {
         "approvedBuilds": [
