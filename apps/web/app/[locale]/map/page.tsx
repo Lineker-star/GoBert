@@ -1,6 +1,10 @@
 import { redirect } from "next/navigation";
+import { canonicalPlannerQuery } from "@/lib/vehicle-param";
 
-/** The planner now lives on the home screen; keep old links (and their ?vehicle= query) working. */
+/**
+ * The planner now lives on the home screen; keep old links working. `?service=moto` and
+ * `?vehicle=moto` both become the canonical `?vehicle=moto` that the planner reads.
+ */
 export default async function MapRedirect({
   params,
   searchParams,
@@ -12,5 +16,6 @@ export default async function MapRedirect({
   const sp = await searchParams;
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(sp)) if (typeof v === "string") q.set(k, v);
-  redirect(`/${locale}${q.size ? `?${q.toString()}` : ""}`);
+  const canonical = canonicalPlannerQuery(q);
+  redirect(`/${locale}${canonical.size ? `?${canonical.toString()}` : ""}`);
 }

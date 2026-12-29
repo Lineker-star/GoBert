@@ -11,6 +11,7 @@ import { searchProviders } from "@/lib/api";
 import { findCity } from "@/lib/cities";
 import { useCity } from "@/lib/city";
 import { ALL_SERVICES } from "@/lib/domain";
+import { serviceFromQuery } from "@/lib/vehicle-param";
 import type { PublicProvider, ServiceKey } from "@/lib/mock-store";
 
 const FILTERS: (ServiceKey | "all")[] = ["all", ...ALL_SERVICES];
@@ -33,10 +34,10 @@ export default function DirectoryPage() {
   const [ready, setReady] = useState(false);
   const run = useRef(0);
 
-  // Read ?service= and ?city= first, so only one search is sent.
+  // Read ?service= (or an old ?vehicle=) and ?city= first, so only one search is sent.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    const s = q.get("service") as ServiceKey | null;
+    const s = serviceFromQuery(q);
     if (s && FILTERS.includes(s)) setFilter(s);
     const c = q.get("city");
     if (c === "all") setAllCities(true);
