@@ -49,6 +49,33 @@ jobs:
           pnpm audit --prod || true
           pnpm audit --prod --audit-level high
 
+  semgrep:
+    # Static security rules over both apps, the scripts and the edge functions (Phase 3).
+    # Results are uploaded; findings at ERROR level that are not triaged in .semgrepignore or
+    # with a "nosemgrep: <rule> -- reason" comment fail the job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - name: Semgrep (security-audit, secrets, javascript, typescript, react, nextjs, github-actions)
+        run: |
+          python3 -m pip install --quiet --user semgrep==1.190.0
+          ~/.local/bin/semgrep scan --metrics=off --disable-version-check \
+            --config p/security-audit --config p/secrets --config p/javascript --config p/typescript \
+            --config p/react --config p/nextjs --config p/github-actions \
+            --json --output semgrep.json apps supabase/functions scripts .github || true
+          node -e '
+            const r = require("./semgrep.json");
+            const rows = r.results.map(x => `${x.extra.severity.padEnd(7)} ${x.check_id.split(".").slice(-1)[0]}  ${x.path}:${x.start.line}`);
+            console.log(`${r.results.length} result(s), ${r.errors.length} error(s)`); console.log(rows.join("\n"));
+            const bad = r.results.filter(x => x.extra.severity === "ERROR");
+            if (bad.length) { console.error(`${bad.length} ERROR-level result(s) to triage`); process.exit(1); }'
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
+        with:
+          name: semgrep
+          path: semgrep.json
+
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10
