@@ -43,6 +43,10 @@ select is((select title from search_knowledge('How do I become a rider?', 'en') 
 select is((select title from search_knowledge('Que faire en cas d''urgence ?', 'fr') limit 1), 'Sécurité et urgence', 'FR: emergency');
 select is((select title from search_knowledge('What do I do in an emergency?', 'en') limit 1), 'Safety and emergencies', 'EN: emergency');
 
+-- Sample answers, printed in the Test Lab log.
+select diag('EN "What are the prices?" -> ' || (select content from search_knowledge('What are the prices?', 'en') limit 1));
+select diag('FR "Combien coûte une course ?" -> ' || (select content from search_knowledge('Combien coûte une course ?', 'fr') limit 1));
+
 -- Bad input is handled, never an error.
 select is((select count(*) from search_knowledge('', 'fr')), 0::bigint, 'empty question: no rows');
 select is((select count(*) from search_knowledge(null, null, null)), 0::bigint, 'null question: no rows');
