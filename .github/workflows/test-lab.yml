@@ -71,7 +71,7 @@ jobs:
             const bad = r.results.filter(x => x.extra.severity === "ERROR");
             if (bad.length) { console.error(`${bad.length} ERROR-level result(s) to triage`); process.exit(1); }'
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4 (pinned 2026-12-29)
         with:
           name: semgrep
           path: semgrep.json
@@ -117,7 +117,7 @@ jobs:
         if: success() || failure()
         run: scripts/lab/seed.sh
       - if: success() || failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4 (pinned 2026-12-29)
         with:
           name: lab-fingerprint
           path: lab-out/
@@ -183,7 +183,7 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           pnpm exec playwright test -c playwright.lab.config.ts
       - if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4 (pinned 2026-12-29)
         with:
           name: e2e-failure
           path: |
