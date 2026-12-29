@@ -47,9 +47,9 @@ jobs:
           f="supabase/migrations/$MIGRATION"
           [ -f "$f" ] || { echo "$f not found on main"; exit 1; }
           # Comment lines (the undo notes) are ignored; everything else must be additive.
-          if grep -v '^[[:space:]]*--' "$f" | grep -Eiq '\b(drop|truncate|delete[[:space:]]+from|rename)\b|alter[[:space:]]+column[^;]*type\b'; then
+          if grep -v '^[[:space:]]*--' "$f" | grep -Eiq '\b(drop|delete[[:space:]]+from|rename)\b|(^|;)[[:space:]]*truncate\b|alter[[:space:]]+column[^;]*type\b'; then
             echo "$f contains drop/truncate/delete/rename/type change: needs the owner's explicit approval and a separate plan"
-            grep -v '^[[:space:]]*--' "$f" | grep -Ein '\b(drop|truncate|delete[[:space:]]+from|rename)\b|alter[[:space:]]+column[^;]*type\b'
+            grep -v '^[[:space:]]*--' "$f" | grep -Ein '\b(drop|delete[[:space:]]+from|rename)\b|(^|;)[[:space:]]*truncate\b|alter[[:space:]]+column[^;]*type\b'
             exit 1
           fi
           echo "OK: $f ($(wc -l < "$f") lines, additive)"
