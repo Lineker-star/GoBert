@@ -17,7 +17,7 @@ async function pickTwoLandmarks(page: Page) {
   await page.getByRole("button", { name: "Mokolo" }).first().click();
   const places = [await page.getByRole("textbox", { name: "Départ", exact: true }).inputValue(), await page.getByRole("textbox", { name: "Arrivée", exact: true }).inputValue()].sort();
   expect(places).toEqual(["Hôpital Régional", "Mokolo"]);
-  await expect(page.getByRole("radiogroup")).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Choisissez un véhicule" })).toBeVisible();
 }
 
 test("a guest must give a phone number, then books and finds the trip in 'My trips'", async ({ page }) => {
@@ -46,7 +46,7 @@ test("?service=ride preselects the taxi, and with no taxi online the customer ca
   await localOnly(page, errors);
   await page.goto("/fr?service=ride");
   await pickTwoLandmarks(page);
-  await expect(page.getByRole("radio", { checked: true })).toContainText("Taxi");
+  await expect(page.getByRole("radiogroup", { name: "Choisissez un véhicule" }).getByRole("radio", { checked: true })).toContainText("Taxi");
 
   const panel = page.getByTestId("no-rider");
   await expect(panel).toBeVisible({ timeout: 15_000 });
