@@ -53,3 +53,25 @@ for (const locale of ["fr", "en"] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+// The fonts ship with the app (app/fonts). Every outside request is blocked here, so this only
+// passes if headings and body text really render with the bundled files, not a system fallback.
+test("bundled fonts load and are used", async ({ page }) => {
+  const errors: string[] = [];
+  await localOnly(page, errors);
+  await page.goto("/fr");
+  await expect(page.getByRole("heading", { name: TEXT.fr.whereTo })).toBeVisible();
+  const fonts = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const h = document.querySelector("h1, h2") as HTMLElement;
+    return {
+      loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, "")),
+      body: getComputedStyle(document.body).fontFamily,
+      heading: getComputedStyle(h).fontFamily,
+    };
+  });
+  expect(fonts.loaded).toEqual(expect.arrayContaining(["heading", "body"]));
+  expect(fonts.body).toMatch(/^"?body"?,/);
+  expect(fonts.heading).toMatch(/^"?heading"?,/);
+  expect(errors).toEqual([]);
+});

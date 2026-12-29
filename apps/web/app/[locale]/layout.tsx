@@ -2,15 +2,17 @@ import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages } from "next-intl/server";
 import { notFound } from "next/navigation";
-import { Plus_Jakarta_Sans, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import { AuthProvider } from "@/lib/auth";
 import { CityProvider } from "@/lib/city";
 import ServiceWorkerRegistrar from "@/components/ServiceWorkerRegistrar";
 import OfflineBanner from "@/components/home/OfflineBanner";
 import "../globals.css";
 
-const heading = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-heading", weight: ["500", "600", "700", "800"], display: "swap" });
-const body = Inter({ subsets: ["latin"], variable: "--font-body", display: "swap" });
+// Fonts live in the repo (app/fonts, SIL Open Font License): builds no longer download them from
+// Google, which sometimes failed with "Cannot read properties of null (reading '1')".
+const heading = localFont({ src: "../fonts/plus-jakarta-sans-latin-var.woff2", weight: "200 800", variable: "--font-heading", display: "swap" });
+const body = localFont({ src: "../fonts/inter-latin-var.woff2", weight: "100 900", variable: "--font-body", display: "swap" });
 
 const locales = ["fr", "en"];
 
