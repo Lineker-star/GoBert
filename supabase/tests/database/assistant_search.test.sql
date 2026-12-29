@@ -1,7 +1,7 @@
 -- The assistant's knowledge search (migration 0015), as a visitor would call it (pgTAP).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(21);
+select plan(22);
 
 select has_function('public', 'search_knowledge', array['text', 'text', 'integer'], 'search_knowledge(text, text, int) exists');
 select ok(has_function_privilege('anon', 'public.search_knowledge(text, text, int)', 'execute'), 'visitors may call search_knowledge');
@@ -57,12 +57,14 @@ select ok((select count(*) from search_knowledge('moto taxi camion express locat
 select ok((select knowledge from before_counts) = (select count(*) from ai_knowledge),
   'searching changes nothing');
 
--- The admin switch turns it off.
+-- The AI switch is for the AI model only: with it off, the search still answers (migration 0017).
 reset role;
 insert into ai_settings (enabled, updated_at) values (false, now() + interval '1 day');
 set local role anon;
-select is((select count(*) from search_knowledge('What are the prices?', 'en')), 0::bigint,
-  'when the admin turns the assistant off, it returns nothing');
+select is((select title from search_knowledge('What are the prices?', 'en') limit 1), 'Prices',
+  'with the AI switch off, the assistant still answers (prices)');
+select ok((select count(*) from search_knowledge('How do I book a ride?', 'en')) > 0,
+  'with the AI switch off, the assistant still answers from the knowledge rows');
 
 select * from finish();
 rollback;
