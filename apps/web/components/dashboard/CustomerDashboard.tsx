@@ -13,17 +13,20 @@ import { usePolling } from "@/hooks/useAccount";
 import { formatDate, formatXAF } from "@/lib/format";
 import { Alert, Badge, Button, Card, EmptyState, STATUS_TONE, SectionTitle, cx } from "@/components/ui/primitives";
 import { ServiceIcon } from "@/components/ui/brand";
+import { serviceHref } from "@/lib/vehicle-param";
 
-const TILES = [
-  { key: "moto", href: "/map?vehicle=moto", tone: "bg-green text-white" },
-  { key: "ride", href: "/map?vehicle=taxi", tone: "bg-forest text-white" },
-  { key: "express", href: "/express", tone: "bg-orange text-white" },
-  { key: "cargo", href: "/map?vehicle=truck", tone: "bg-green text-white" },
-  { key: "rent", href: "/rent", tone: "bg-forest text-white" },
-  { key: "logistics", href: "/directory?service=logistics", tone: "bg-green text-white" },
-  { key: "travel", href: "/directory?service=travel", tone: "bg-orange text-white" },
-  { key: "moving", href: "/directory?service=moving", tone: "bg-forest text-white" },
-] as const;
+const TILES = (
+  [
+    { key: "moto", tone: "bg-green text-white" },
+    { key: "ride", tone: "bg-forest text-white" },
+    { key: "express", tone: "bg-orange text-white" },
+    { key: "cargo", tone: "bg-green text-white" },
+    { key: "rent", tone: "bg-forest text-white" },
+    { key: "logistics", tone: "bg-green text-white" },
+    { key: "travel", tone: "bg-orange text-white" },
+    { key: "moving", tone: "bg-forest text-white" },
+  ] as const
+).map((tile) => ({ ...tile, href: serviceHref(tile.key) }));
 
 const ACTIVE = ["requested", "accepted", "arriving", "in_progress"];
 
