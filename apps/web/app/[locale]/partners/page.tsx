@@ -24,6 +24,8 @@ import { useAuth } from "@/lib/auth";
 import { Button, cx } from "@/components/ui/primitives";
 import { ServiceIcon } from "@/components/ui/brand";
 import AppShell from "@/components/ui/AppShell";
+import { serviceHref } from "@/lib/vehicle-param";
+import LegalLinks from "@/components/ui/LegalLinks";
 import { InstallAppButton } from "@/components/pwa/InstallApp";
 
 const SERVICES = ["moto", "ride", "express", "cargo", "rent", "logistics"] as const;
@@ -160,7 +162,7 @@ export default function PartnersPage() {
             {SERVICES.map((s, i) => (
               <Link
                 key={s}
-                href={L(s === "rent" ? "/rent" : s === "express" ? "/express" : s === "logistics" || s === "cargo" ? "/directory?service=" + s : "/map?service=" + s)}
+                href={L(serviceHref(s))}
                 className="group rounded-3xl border border-grey bg-ivory/60 p-5 transition hover:-translate-y-0.5 hover:border-green/40 hover:bg-white hover:shadow-lg"
               >
                 <span
@@ -289,6 +291,12 @@ export default function PartnersPage() {
         </div>
       </section>
 
+      <footer className="border-t border-grey bg-white py-6">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-charcoal/50">© GoBert</p>
+          <LegalLinks />
+        </div>
+      </footer>
     </div>
     </AppShell>
   );
