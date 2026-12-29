@@ -29,10 +29,10 @@ jobs:
     env:
       NEXT_PUBLIC_USE_MOCKS: "true"
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4 (pinned 2026-12-29)
         with: { version: 12.3.4 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (pinned 2026-12-29)
         with:
           node-version: 22
           cache: pnpm
@@ -42,16 +42,45 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run test
       - run: pnpm run build
-      - name: Dependency audit (fails on Critical; Highs are tracked in the findings)
+      - name: No secret in the browser bundle
+        run: node ../../scripts/lab/bundle-secrets.mjs .next/static
+      - name: Dependency audit (fails on High or Critical, the Phase 3 gate)
         run: |
           pnpm audit --prod || true
-          pnpm audit --prod --audit-level critical
+          pnpm audit --prod --audit-level high
+
+  semgrep:
+    # Static security rules over both apps, the scripts and the edge functions (Phase 3).
+    # Results are uploaded; findings at ERROR level that are not triaged in .semgrepignore or
+    # with a "nosemgrep: <rule> -- reason" comment fail the job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - name: Semgrep (security-audit, secrets, javascript, typescript, react, nextjs, github-actions)
+        run: |
+          python3 -m pip install --quiet --user semgrep==1.190.0
+          ~/.local/bin/semgrep scan --metrics=off --disable-version-check \
+            --config p/security-audit --config p/secrets --config p/javascript --config p/typescript \
+            --config p/react --config p/nextjs --config p/github-actions \
+            --json --output semgrep.json apps supabase/functions scripts .github || true
+          node -e '
+            const r = require("./semgrep.json");
+            const rows = r.results.map(x => `${x.extra.severity.padEnd(7)} ${x.check_id.split(".").slice(-1)[0]}  ${x.path}:${x.start.line}`);
+            console.log(`${r.results.length} result(s), ${r.errors.length} error(s)`); console.log(rows.join("\n"));
+            const bad = r.results.filter(x => x.extra.severity === "ERROR");
+            if (bad.length) { console.error(`${bad.length} ERROR-level result(s) to triage`); process.exit(1); }'
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
+        with:
+          name: semgrep
+          path: semgrep.json
 
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
         with: { fetch-depth: 0 }
       - name: gitleaks (whole history)
         run: |
@@ -64,8 +93,8 @@ jobs:
     env:
       DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (pinned 2026-12-29)
         with: { version: "${{ env.SUPABASE_CLI_VERSION }}" }
       - run: scripts/lab/guard.sh
       - name: Start an empty Supabase and apply every migration from zero
@@ -88,7 +117,7 @@ jobs:
         if: success() || failure()
         run: scripts/lab/seed.sh
       - if: success() || failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
         with:
           name: lab-fingerprint
           path: lab-out/
@@ -100,13 +129,15 @@ jobs:
     env:
       BASE_URL: http://localhost:3000
       DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      # The lab always enforces the Content-Security-Policy, whatever production's rollout mode.
+      CSP_MODE: enforce
     steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (pinned 2026-12-29)
         with: { version: "${{ env.SUPABASE_CLI_VERSION }}" }
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4 (pinned 2026-12-29)
         with: { version: 12.3.4 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (pinned 2026-12-29)
         with:
           node-version: 22
           cache: pnpm
@@ -119,10 +150,15 @@ jobs:
           set -a; . ./lab.env; set +a
           key="${ANON_KEY:-${PUBLISHABLE_KEY:-}}"
           [ -n "$key" ] && [ -n "${API_URL:-}" ] || { echo "::error::supabase status did not give API_URL and an anon key"; sed -E 's/=.*/=…/' lab.env; exit 1; }
+          # nosemgrep: unsafe-add-mask-workflow-command -- a throwaway key of this machine's local Supabase, not user input
           echo "::add-mask::$key"
           echo "SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
           echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
           echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$key" >> "$GITHUB_ENV"
+          # The lab's own service key, only so the bundle check can prove it is not in the browser files.
+          svc="${SERVICE_ROLE_KEY:-${SECRET_KEY:-}}"
+          # nosemgrep: unsafe-add-mask-workflow-command -- a throwaway key of this machine's local Supabase, not user input
+          if [ -n "$svc" ]; then echo "::add-mask::$svc"; echo "LAB_SERVICE_KEY=$svc" >> "$GITHUB_ENV"; fi
           rm lab.env
       - run: scripts/lab/guard.sh
       - run: scripts/lab/seed.sh
@@ -131,6 +167,10 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm run build
+      - name: No secret in the browser bundle (lab keys built in)
+        run: |
+          [ -n "${LAB_SERVICE_KEY:-}" ] || { echo "::error::no lab service key to check against"; exit 1; }
+          node scripts/lab/bundle-secrets.mjs apps/web/.next/static LAB_SERVICE_KEY
       - name: Start it
         working-directory: apps/web
         run: |
@@ -143,7 +183,7 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           pnpm exec playwright test -c playwright.lab.config.ts
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
         with:
           name: e2e-failure
           path: |

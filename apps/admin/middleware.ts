@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { buildCsp, cspHeaderName, newNonce } from "@/lib/csp";
 
 /**
  * Optional network restriction for the admin console:
@@ -30,10 +31,21 @@ function allowed(ip: string): boolean {
 }
 
 export function middleware(req: NextRequest) {
-  if (RULES.length === 0) return NextResponse.next();
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || "";
-  if (!ip || !allowed(ip)) return new NextResponse("Not found", { status: 404, headers: { "X-Robots-Tag": "noindex" } });
-  return NextResponse.next();
+  if (RULES.length > 0) {
+    const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || "";
+    if (!ip || !allowed(ip)) return new NextResponse("Not found", { status: 404, headers: { "X-Robots-Tag": "noindex" } });
+  }
+  // A fresh CSP nonce per request: Next.js reads it from the request's policy header and puts it
+  // on its own scripts; the browser gets the same policy on the response (lib/csp.ts).
+  const nonce = newNonce();
+  const csp = buildCsp(nonce);
+  const name = cspHeaderName();
+  const headers = new Headers(req.headers);
+  headers.set(name, csp);
+  headers.set("x-nonce", nonce);
+  const res = NextResponse.next({ request: { headers } });
+  res.headers.set(name, csp);
+  return res;
 }
 
 export const config = { matcher: ["/((?!_next/static|_next/image).*)"] };

@@ -42,7 +42,7 @@ jobs:
           [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "run this from main only"; exit 1; }
           [ "$CONFIRM" = "APPLY" ] || { echo "confirm must be APPLY"; exit 1; }
           [[ "$MIGRATION" =~ ^[0-9]{12}_[a-z0-9_]+\.sql$ ]] || { echo "bad migration file name"; exit 1; }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
       - name: File exists and is not destructive
         run: |
           f="supabase/migrations/$MIGRATION"
@@ -53,7 +53,10 @@ jobs:
   backup:
     needs: check-input
     uses: ./.github/workflows/backup.yml
-    secrets: inherit
+    # Only the two secrets the backup needs, not every repository secret.
+    secrets:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
 
   lab:
     needs: check-input
@@ -62,8 +65,8 @@ jobs:
     env:
       DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (pinned 2026-12-29)
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
       - name: Build the database from all migrations
@@ -74,7 +77,7 @@ jobs:
           mkdir -p out
           psql "$DB_URL" -v ON_ERROR_STOP=1 -At -F '|' -f supabase/checks/schema_fingerprint.sql > out/lab.txt
           wc -l out/lab.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
         with:
           name: lab-fingerprint-for-apply
           path: out/lab.txt
@@ -88,8 +91,8 @@ jobs:
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       MIGRATION: ${{ inputs.migration }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4 (pinned 2026-12-29)
         with:
           name: lab-fingerprint-for-apply
           path: out
@@ -114,7 +117,7 @@ jobs:
           sed -i -E '/^(SET|BEGIN|COMMIT)$/d' out/after.txt
           supabase/checks/compare_fingerprints.sh out/after.txt out/lab.txt supabase/checks/fingerprint_platform_allow.txt
       - if: success() || failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
         with:
           name: fingerprints-${{ github.run_id }}
           path: out/

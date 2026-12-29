@@ -15,27 +15,7 @@ if (isProd && !basePath && process.env.NEXT_PUBLIC_USE_MOCKS !== "true") {
   throw new Error("Set ADMIN_BASE_PATH (secret URL path) before building the admin console for production.");
 }
 
-const supabaseHost = (() => {
-  try {
-    return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").host;
-  } catch {
-    return "";
-  }
-})();
-
-const csp = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${isProd ? "" : " 'unsafe-eval'"}`,
-  "frame-src https://challenges.cloudflare.com",
-  "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob:${supabaseHost ? ` https://${supabaseHost}` : ""}`,
-  "font-src 'self' data:",
-  `connect-src 'self' https://challenges.cloudflare.com${supabaseHost ? ` https://${supabaseHost} wss://${supabaseHost}` : ""}${isProd ? "" : " http://localhost:* ws:"}`,
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "object-src 'none'",
-].join("; ");
+// The Content-Security-Policy is set per request in middleware.ts (lib/csp.ts), with a nonce.
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -54,7 +34,6 @@ const nextConfig = {
       {
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: csp },
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
