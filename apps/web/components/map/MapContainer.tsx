@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { distanceM } from "@/lib/cities";
 import { TILE_ATTRIBUTION, TILE_URL } from "@/lib/map-services";
@@ -17,6 +18,22 @@ export type MapMarker = {
 };
 
 type LatLng = { lat: number; lng: number };
+
+/** loading → ready, or a problem the user is told about: no WebGL, tiles failing, or tiles too slow. */
+export type MapStatus = "loading" | "ready" | "slow" | "failed" | "nogl";
+
+/** After this long without a single map tile, the user is told and pointed to the place list. */
+export const MAP_GIVE_UP_MS = 8_000;
+
+/** Cheap phones and some browsers have no WebGL: MapLibre cannot draw at all there. */
+function hasWebGL(): boolean {
+  try {
+    const c = document.createElement("canvas");
+    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
 
 interface MapContainerProps {
   center: [number, number];
@@ -45,6 +62,8 @@ interface MapContainerProps {
   /** Part of the map hidden by panels, in pixels: points are kept out of it. */
   inset?: Inset;
   onLoad?: () => void;
+  /** Told when the map becomes usable or cannot be shown (so the page can adapt its hints). */
+  onStatus?: (status: MapStatus) => void;
   className?: string;
 }
 
@@ -112,8 +131,12 @@ export default function MapContainer({
   fitPoints,
   inset,
   onLoad,
+  onStatus,
   className,
 }: MapContainerProps) {
+  const t = useTranslations("map");
+  const [status, setStatus] = useState<MapStatus>("loading");
+  const [attempt, setAttempt] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
   const glRef = useRef<any>(null);
@@ -124,8 +147,8 @@ export default function MapContainer({
   const userRef = useRef<any>(null);
   const fitRef = useRef<() => void>(() => undefined);
 
-  const latest = useRef({ markers, pickup, dropoff, route, userLocation, follow, inset, fitPoints, onUserPan, onMarkerClick, onPickupDragEnd, onDropoffDragEnd, onMapClick, onLoad });
-  latest.current = { markers, pickup, dropoff, route, userLocation, follow, inset, fitPoints, onUserPan, onMarkerClick, onPickupDragEnd, onDropoffDragEnd, onMapClick, onLoad };
+  const latest = useRef({ markers, pickup, dropoff, route, userLocation, follow, inset, fitPoints, onUserPan, onMarkerClick, onPickupDragEnd, onDropoffDragEnd, onMapClick, onLoad, onStatus });
+  latest.current = { markers, pickup, dropoff, route, userLocation, follow, inset, fitPoints, onUserPan, onMarkerClick, onPickupDragEnd, onDropoffDragEnd, onMapClick, onLoad, onStatus };
 
   /** Centres a point in the visible part of the map; far away, it jumps there at once. */
   const moveTo = useCallback((p: LatLng, duration: number, zoom?: number) => {
@@ -257,20 +280,55 @@ export default function MapContainer({
   useEffect(() => {
     let map: any;
     let cancelled = false;
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    let tilesLoaded = 0;
+    let tileErrors = 0;
     const shown = markerRefs.current;
+    const report = (s: MapStatus) => {
+      if (cancelled) return;
+      setStatus(s);
+      latest.current.onStatus?.(s);
+    };
+    report("loading");
     (async () => {
-      const gl = (await import("maplibre-gl")) as any;
+      if (!hasWebGL()) return report("nogl");
+      let gl: any;
+      try {
+        gl = (await import("maplibre-gl")) as any;
+      } catch {
+        return report("failed"); // the map code itself could not be downloaded (bad network)
+      }
       if (cancelled || !containerRef.current) return;
       glRef.current = gl;
       if (typeof gl.setWorkerUrl === "function") gl.setWorkerUrl("/maplibre-gl-worker.mjs");
-      map = new gl.Map({
-        container: containerRef.current,
-        center,
-        zoom,
-        style: { version: 8, sources: {}, layers: [] },
-        attributionControl: { compact: true },
-      });
+      try {
+        map = new gl.Map({
+          container: containerRef.current,
+          center,
+          zoom,
+          style: { version: 8, sources: {}, layers: [] },
+          attributionControl: { compact: true },
+        });
+      } catch {
+        return report("nogl"); // WebGL present but unusable (old GPU driver, context lost)
+      }
       mapRef.current = map;
+      giveUp = setTimeout(() => {
+        if (!tilesLoaded) report(tileErrors ? "failed" : "slow");
+      }, MAP_GIVE_UP_MS);
+      // A tile arrived: the map works (also clears an earlier "slow" message).
+      map.on("data", (e: any) => {
+        if (e.sourceId !== "osm" || !e.tile) return;
+        tilesLoaded++;
+        if (tilesLoaded === 1) {
+          clearTimeout(giveUp);
+          report("ready");
+        }
+      });
+      // Blocked tile server, wrong key, no network: counted, reported at the deadline.
+      map.on("error", (e: any) => {
+        if (e?.tile || e?.sourceId === "osm") tileErrors++;
+      });
       map.on("load", () => {
         map.addSource("osm", { type: "raster", tiles: [TILE_URL], tileSize: 256, maxzoom: 19, attribution: TILE_ATTRIBUTION });
         map.addLayer({ id: "osm", type: "raster", source: "osm" });
@@ -290,6 +348,7 @@ export default function MapContainer({
     })();
     return () => {
       cancelled = true;
+      clearTimeout(giveUp);
       loadedRef.current = false;
       shown.forEach((m) => {
         cancelAnimationFrame(m.marker.__raf ?? 0);
@@ -301,7 +360,7 @@ export default function MapContainer({
       map?.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [attempt]);
 
   useEffect(drawMarkers, [markers, drawMarkers]);
   useEffect(drawPins, [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng, drawPins]);
@@ -344,5 +403,22 @@ export default function MapContainer({
     if (fitKey) fit();
   }, [fitKey, fit]);
 
-  return <div ref={containerRef} className={className} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />;
+  const problem = status === "nogl" || status === "failed" || status === "slow";
+  return (
+    <>
+      <div ref={containerRef} className={className} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
+      {problem && (
+        <div role="status" data-testid="map-problem" className="pointer-events-none absolute inset-x-3 top-3 z-10 flex justify-center">
+          <div className="pointer-events-auto flex max-w-md items-start gap-3 rounded-card border border-grey bg-white/95 px-4 py-3 text-sm text-charcoal shadow-md">
+            <p className="flex-1">{t(status === "nogl" ? "noWebgl" : status === "slow" ? "slow" : "failed")} {t("useList")}</p>
+            {status !== "nogl" && (
+              <button type="button" onClick={() => setAttempt((n) => n + 1)} className="shrink-0 font-semibold text-green hover:underline">
+                {t("retry")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
