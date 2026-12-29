@@ -1084,5 +1084,24 @@
     "denied": "Notifications are blocked. Allow them for GoBert in your phone or browser settings.",
     "install": "On iPhone, first add GoBert to your home screen, then open it from its icon.",
     "failed": "That did not work. Check your connection and try again."
+  },
+  "fare": {
+    "pricing": "Calculating the price…",
+    "nightBadge": "Night fare",
+    "nightHint": "Night fare: applies from 10 pm to 6 am.",
+    "breakdown": "Price details",
+    "updated": "The price changed: {price}. Check it, then tap again to book.",
+    "expired": "This price is no longer valid. A new price was calculated: check it, then book.",
+    "unavailable": "Price unavailable right now. Check your connection.",
+    "retry": "Try again",
+    "items": {
+      "base": "Pickup fee",
+      "distance": "Distance",
+      "time": "Time",
+      "night": "Night surcharge",
+      "rounding": "Rounding",
+      "minimum": "Minimum fare top-up",
+      "total": "Total"
+    }
   }
 }

@@ -11,14 +11,11 @@ import { Gallery, Rating } from "@/components/ui/photos";
 import { RateCard } from "@/components/reviews/Reviews";
 import { useAuth } from "@/lib/auth";
 import { useBooking } from "@/hooks/useBooking";
-import {
-  createBooking,
-  estimateFare,
-  setBookingStatus,
-  type Estimate,
-  type LatLngLabel,
-  type PaymentMethod,
-} from "@/lib/booking-api";
+import { createBooking, setBookingStatus, type LatLngLabel, type PaymentMethod } from "@/lib/booking-api";
+import { useTripQuotes } from "@/hooks/useTripQuotes";
+import { ApiError } from "@/lib/api-error";
+import { isQuoteError } from "@/lib/fares";
+import { FareBreakdown, NightBadge, PriceSkeleton } from "@/components/booking/Fare";
 import { RIDER_VEHICLES, type RiderVehicle } from "@/lib/domain";
 import { useCity } from "@/lib/city";
 import { useErrorText } from "@/lib/errors";
@@ -45,14 +42,14 @@ export default function BookingPage() {
   const pickup = useMemo<LatLngLabel>(() => chosenPickup ?? { lat: city.lat, lng: city.lng, label: `${city.name} Centre` }, [chosenPickup, city]);
   const [dropoff, setDropoff] = useState<LatLngLabel | null>(null);
   const [vehicle, setVehicle] = useState<RiderVehicle>("moto");
-  const [estimates, setEstimates] = useState<Partial<Record<RiderVehicle, Estimate>>>({});
-  const [estimating, setEstimating] = useState(false);
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [notes, setNotes] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [bookingId, setBookingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  /** The price changed before booking (expired quote): shown, and the customer confirms again. */
+  const [priceNotice, setPriceNotice] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [route, setRoute] = useState<[number, number][] | null>(null);
 
@@ -72,23 +69,13 @@ export default function BookingPage() {
     setReady(true);
   }, [t]);
 
-  // Fare for every vehicle type so the rider can compare.
-  useEffect(() => {
-    if (!dropoff || bookingId) return;
-    let alive = true;
-    setEstimating(true);
-    Promise.all(RIDER_VEHICLES.map((v) => estimateFare(pickup, dropoff, v).then((e) => [v, e] as const).catch(() => null)))
-      .then((list) => {
-        if (!alive) return;
-        const next: Partial<Record<RiderVehicle, Estimate>> = {};
-        list.forEach((x) => x && (next[x[0]] = x[1]));
-        setEstimates(next);
-      })
-      .finally(() => alive && setEstimating(false));
-    return () => {
-      alive = false;
-    };
-  }, [pickup, dropoff, bookingId]);
+  // Route, then ONE server price per vehicle so the customer can compare. Never re-priced on its own.
+  const { quotes: estimates, pricing: estimating, failed: priceFailed, bookable, refresh: refreshQuote, retry: retryQuotes } = useTripQuotes(
+    pickup,
+    dropoff,
+    !bookingId,
+  );
+  useEffect(() => setPriceNotice(null), [vehicle]);
 
   const { booking } = useBooking(bookingId);
   const estimate = estimates[vehicle];
@@ -97,7 +84,15 @@ export default function BookingPage() {
     if (!dropoff) return;
     setCreating(true);
     setCreateError(null);
+    setPriceNotice(null);
     try {
+      // Book only at a price the customer has seen (an expired quote is renewed and shown first).
+      const { quote, changed } = await bookable(vehicle);
+      if (!quote) throw new Error("network");
+      if (changed) {
+        setPriceNotice(t("fare.updated", { price: formatXAF(quote.total_xaf, locale) }));
+        return;
+      }
       let passengerId = user?.id;
       if (!session) {
         // Anonymous booking is allowed: create a guest session on the fly.
@@ -114,15 +109,20 @@ export default function BookingPage() {
         dropoff,
         payment_method: payment,
         notes: notes.trim() || undefined,
+        quote_id: quote.quote_id,
       });
       setBookingId(b.id);
       router.replace(`/${locale}/booking?id=${b.id}`);
     } catch (e) {
-      setCreateError(errorText(e));
+      if (e instanceof ApiError && isQuoteError(e.payload?.error)) {
+        const fresh = await refreshQuote(vehicle);
+        if (fresh) setPriceNotice(t("fare.updated", { price: formatXAF(fresh.total_xaf, locale) }));
+        else setCreateError(errorText(e));
+      } else setCreateError(errorText(e));
     } finally {
       setCreating(false);
     }
-  }, [dropoff, user, session, signInAnonymous, profile, guestPhone, vehicle, pickup, payment, notes, router, locale, errorText]);
+  }, [dropoff, user, session, signInAnonymous, profile, guestPhone, vehicle, pickup, payment, notes, router, locale, errorText, bookable, refreshQuote, t]);
 
   const cancel = async () => {
     if (!bookingId) return;
@@ -243,8 +243,9 @@ export default function BookingPage() {
                         <span className="block text-xs text-charcoal/55">{t(`booking.vehicleHint.${v}`)}</span>
                       </span>
                       <span className="text-right">
-                        <span className="block font-extrabold">{e ? formatXAF(e.fare_estimate_xaf, locale) : estimating ? "…" : "—"}</span>
+                        <span className="block font-extrabold">{e ? formatXAF(e.total_xaf, locale) : estimating ? <PriceSkeleton /> : "—"}</span>
                         {e && <span className="block text-xs text-charcoal/50">~{e.eta_min} min</span>}
+                        {e?.night && <NightBadge className="mt-1" />}
                       </span>
                     </button>
                   );
@@ -287,15 +288,32 @@ export default function BookingPage() {
               </div>
             )}
 
-            {estimate && (
-              <div className="flex items-center justify-between rounded-2xl bg-ivory p-4">
-                <div>
-                  <p className="text-xs text-charcoal/55">{t("booking.total")}</p>
-                  <p className="text-xs text-charcoal/45">{formatKm(estimate.distance_m, locale)}</p>
+            {estimate ? (
+              <div className="space-y-2 rounded-2xl bg-ivory p-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-charcoal/55">{t("booking.total")}</p>
+                    <p className="text-xs text-charcoal/45">{formatKm(estimate.distance_m, locale)}</p>
+                    {estimate.night && <NightBadge className="mt-1" />}
+                  </div>
+                  <p className="text-2xl font-extrabold text-green">{formatXAF(estimate.total_xaf, locale)}</p>
                 </div>
-                <p className="text-2xl font-extrabold text-green">{formatXAF(estimate.fare_estimate_xaf, locale)}</p>
+                <FareBreakdown quote={estimate} />
               </div>
-            )}
+            ) : estimating ? (
+              <div className="flex items-center justify-between rounded-2xl bg-ivory p-4">
+                <p className="text-xs text-charcoal/55">{t("booking.total")}</p>
+                <PriceSkeleton className="h-8" />
+              </div>
+            ) : priceFailed ? (
+              <Alert tone="orange">
+                {t("fare.unavailable")}{" "}
+                <button type="button" onClick={retryQuotes} className="font-bold underline">
+                  {t("fare.retry")}
+                </button>
+              </Alert>
+            ) : null}
+            {priceNotice && <Alert tone="orange">{priceNotice}</Alert>}
             {createError && <Alert tone="orange">{createError}</Alert>}
             <Button block size="lg" variant="accent" onClick={confirm} loading={creating} disabled={!estimate}>
               {t("booking.confirm", { vehicle: t(`vehicleTypes.${vehicle}`) })}

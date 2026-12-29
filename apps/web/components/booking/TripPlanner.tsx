@@ -14,8 +14,11 @@ import { useAuth } from "@/lib/auth";
 import { useNearbyRiders } from "@/hooks/useProviders";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { reverseGeocode } from "@/lib/geocode";
-import { getRoute, type Route } from "@/lib/routing";
-import { createBooking, estimateFare, type Estimate, type PaymentMethod } from "@/lib/booking-api";
+import { createBooking, type PaymentMethod } from "@/lib/booking-api";
+import { useTripQuotes } from "@/hooks/useTripQuotes";
+import { ApiError } from "@/lib/api-error";
+import { isQuoteError } from "@/lib/fares";
+import { FareBreakdown, NightBadge, PriceSkeleton } from "./Fare";
 import { RIDER_VEHICLES, type RiderVehicle } from "@/lib/domain";
 import { getPublicProvider } from "@/lib/api";
 import { distanceM, inServiceArea } from "@/lib/cities";
@@ -65,13 +68,13 @@ export default function TripPlanner() {
   const [dropoff, setDropoff] = useState<PlacePoint | null>(null);
   const [target, setTarget] = useState<"pickup" | "dropoff">("dropoff");
   const [vehicle, setVehicle] = useState<RiderVehicle>("moto");
-  const [route, setRoute] = useState<Route | null>(null);
-  const [estimates, setEstimates] = useState<Partial<Record<RiderVehicle, Estimate>>>({});
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [notes, setNotes] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The price changed before booking (expired quote): shown, and the customer taps again. */
+  const [priceNotice, setPriceNotice] = useState<string | null>(null);
   const [gpsAsked, setGpsAsked] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(true);
   /** Last automatic pickup: where, how precise, when. */
@@ -199,41 +202,10 @@ export default function TripPlanner() {
     [locale, t, pickup, dropoff, setPickup],
   );
 
-  // Route + fares whenever both ends are known. (By position: a new label changes nothing.)
-  const [pLat, pLng, dLat, dLng] = [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng];
-  useEffect(() => {
-    if (pLat == null || pLng == null || dLat == null || dLng == null) {
-      setRoute(null);
-      setEstimates({});
-      return;
-    }
-    const pickup = { lat: pLat, lng: pLng };
-    const dropoff = { lat: dLat, lng: dLng };
-    const ctrl = new AbortController();
-    let refined = false;
-    const fares = (distance?: number) =>
-      Promise.all(RIDER_VEHICLES.map((v) => estimateFare(pickup, dropoff, v, distance).then((e) => [v, e] as const).catch(() => null))).then((list) => {
-        const next: Partial<Record<RiderVehicle, Estimate>> = {};
-        list.forEach((x) => x && (next[x[0]] = x[1]));
-        return next;
-      });
-    // Show prices right away from the straight-line distance, then refine with the road route
-    // (the public routing server can take several seconds on mobile networks).
-    void fares().then((quick) => {
-      if (!ctrl.signal.aborted && !refined) setEstimates(quick);
-    });
-    getRoute(pickup, dropoff, ctrl.signal).then((r) => {
-      if (ctrl.signal.aborted) return;
-      setRoute(r);
-      if (!r.road) return; // straight-line fallback: the quick estimate already covers it
-      void fares(r.distance_m).then((next) => {
-        if (ctrl.signal.aborted || Object.keys(next).length === 0) return;
-        refined = true;
-        setEstimates(next);
-      });
-    });
-    return () => ctrl.abort();
-  }, [pLat, pLng, dLat, dLng]);
+  // Route, then ONE server price per vehicle (by position: a new label changes nothing).
+  const { route, quotes, pricing, failed: priceFailed, bookable, refresh: refreshQuote, retry: retryQuotes } = useTripQuotes(pickup, dropoff);
+  const tripKey = [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng, vehicle].join(",");
+  useEffect(() => setPriceNotice(null), [tripKey]);
 
   const swap = () => {
     setPickup(dropoff);
@@ -248,14 +220,23 @@ export default function TripPlanner() {
     if (distanceM(pickup, dropoff) < 20) return setError(t("planner.samePlace"));
     setBooking(true);
     setError(null);
+    setPriceNotice(null);
     try {
+      // Book only at a price the customer has seen. An expired quote is renewed first; if the
+      // new price differs, it is shown and the customer confirms again.
+      const { quote, changed } = await bookable(vehicle);
+      if (!quote) throw new Error("network");
+      if (changed) {
+        setPriceNotice(t("fare.updated", { price: formatXAF(quote.total_xaf, locale) }));
+        setBooking(false);
+        return;
+      }
       let passengerId = session?.user.id;
       if (!session) {
         const r = await signInAnonymous();
         if (r.error) throw new Error(r.error);
         passengerId = r.userId;
       }
-      const est = estimates[vehicle];
       const b = await createBooking({
         passenger_id: passengerId ?? "anon",
         passenger_name: forOther ? otherName.trim() : profile?.full_name ?? null,
@@ -266,11 +247,16 @@ export default function TripPlanner() {
         dropoff,
         payment_method: payment,
         notes: notes.trim() || undefined,
-        distance_m: route?.distance_m ?? est?.distance_m,
+        quote_id: quote.quote_id,
       });
       router.push(`/${locale}/booking?id=${b.id}`);
     } catch (e) {
-      setError(errorText(e));
+      if (e instanceof ApiError && isQuoteError(e.payload?.error)) {
+        // Refused by the server (expired, clock off…): show the new price, never book it silently.
+        const fresh = await refreshQuote(vehicle);
+        setPriceNotice(fresh ? t("fare.updated", { price: formatXAF(fresh.total_xaf, locale) }) : null);
+        if (!fresh) setError(errorText(e));
+      } else setError(errorText(e));
       setBooking(false);
     }
   };
@@ -279,7 +265,7 @@ export default function TripPlanner() {
   // Rounded to about 100 m: GPS refinements must not keep moving the map.
   const fitKey = dropoff || pickupMode === "manual" ? fitPoints.map((p) => `${p.lat.toFixed(3)},${p.lng.toFixed(3)}`).join("|") : "";
   const focusKey = !elsewhere && gpsHere ? "gps" : city.name;
-  const estimate = estimates[vehicle];
+  const estimate = quotes[vehicle];
   const ready = !!pickup && !!dropoff;
   // What the panel hides: the left side on computers, the bottom on phones.
   const [screen, setScreen] = useState<{ w: number; h: number } | null>(null);
@@ -475,7 +461,7 @@ export default function TripPlanner() {
 
               <div className="space-y-2" role="radiogroup" aria-label={t("booking.chooseVehicle")}>
                 {RIDER_VEHICLES.map((v) => {
-                  const e = estimates[v];
+                  const e = quotes[v];
                   const on = vehicle === v;
                   return (
                     <button
@@ -492,7 +478,10 @@ export default function TripPlanner() {
                         <span className="block font-bold">{t(`vehicleTypes.${v}`)}</span>
                         <span className="block text-xs text-charcoal/55">{t(`booking.vehicleHint.${v}`)}</span>
                       </span>
-                      <span className="text-right font-extrabold">{e ? formatXAF(e.fare_estimate_xaf, locale) : "…"}</span>
+                      <span className="flex flex-col items-end gap-1 text-right font-extrabold">
+                        {e ? formatXAF(e.total_xaf, locale) : pricing ? <PriceSkeleton /> : "—"}
+                        {e?.night && <NightBadge />}
+                      </span>
                     </button>
                   );
                 })}
@@ -520,10 +509,26 @@ export default function TripPlanner() {
                   <p className="mt-1 text-xs text-charcoal/50">{t("booking.guestPhoneHint")}</p>
                 </div>
               )}
+              {priceFailed && (
+                <Alert tone="orange">
+                  {t("fare.unavailable")}{" "}
+                  <button type="button" onClick={retryQuotes} className="font-bold underline">
+                    {t("fare.retry")}
+                  </button>
+                </Alert>
+              )}
+              {estimate && <FareBreakdown quote={estimate} />}
+              {priceNotice && <Alert tone="orange">{priceNotice}</Alert>}
               {error && <Alert tone="red">{error}</Alert>}
               <Button block size="lg" variant="accent" onClick={book} loading={booking} disabled={!estimate}>
                 {directRider?.is_online && <span className="sr-only">{directRider.display_name} — </span>}
-                {t("planner.book", { vehicle: t(`vehicleTypes.${vehicle}`), price: estimate ? formatXAF(estimate.fare_estimate_xaf, locale) : "…" })}
+                {estimate ? (
+                  t("planner.book", { vehicle: t(`vehicleTypes.${vehicle}`), price: formatXAF(estimate.total_xaf, locale) })
+                ) : (
+                  <>
+                    {t("booking.confirm", { vehicle: t(`vehicleTypes.${vehicle}`) })} {pricing && <PriceSkeleton className="ml-2" />}
+                  </>
+                )}
               </Button>
               {!session && (
                 <p className="flex items-center justify-center gap-1.5 text-center text-xs text-charcoal/55">
