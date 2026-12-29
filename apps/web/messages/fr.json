@@ -900,17 +900,43 @@
   },
   "assistant": {
     "title": "Assistant GoBert",
-    "subtitle": "Posez-moi vos questions sur GoBert",
+    "subtitle": "Réponses sur GoBert, en français et en anglais",
     "welcome": "Bonjour ! Comment puis-je vous aider ?",
     "placeholder": "Posez votre question…",
     "send": "Envoyer",
-    "offline": "Vous êtes hors ligne. Les messages seront envoyés à la reconnexion.",
-    "offlineReply": "Je suis hors ligne pour le moment. Réessayez dans un instant.",
-    "talkHuman": "Parler à un humain",
+    "offline": "Vous êtes hors ligne. Les réponses ci-dessous fonctionnent quand même.",
+    "offlineReply": "Vous êtes hors ligne, je ne peux pas chercher pour le moment. Voici les questions les plus fréquentes :",
+    "noMatch": "Je n'ai pas encore de réponse à cette question. Voici les questions les plus fréquentes :",
+    "unavailable": "Je ne peux pas chercher pour le moment. Voici les questions les plus fréquentes :",
+    "talkHuman": "Parler à une personne",
+    "humanHint": "Notre équipe répond par e-mail{whatsapp, select, yes { et sur WhatsApp} other {}}.",
+    "emailUs": "Écrire à {email}",
+    "whatsappUs": "WhatsApp",
+    "whatsappText": "Bonjour GoBert, j'ai besoin d'aide :",
+    "priceSample": "Prix indicatifs pour un trajet de {km} km (environ {min} min) :",
     "quick": {
-      "register": "Comment inscrire ma moto ?",
-      "taxi": "Trouve-moi un taxi près du marché",
-      "pricing": "Quels sont les tarifs ?"
+      "book": "Comment réserver une course ?",
+      "pricing": "Quels sont les tarifs ?",
+      "register": "Comment devenir rider ?",
+      "safety": "Que faire en cas d'urgence ?"
+    },
+    "topics": {
+      "book": {
+        "label": "Réserver une course",
+        "answer": "Sur l'accueil, touchez « Où allez-vous ? » et choisissez votre destination, puis un véhicule : moto, taxi, tricycle ou camion. Le prix s'affiche en FCFA avant de réserver. Confirmez, et nous contactons les riders vérifiés près de vous. Vous pouvez réserver en invité, sans compte."
+      },
+      "prices": {
+        "label": "Tarifs",
+        "answer": "Le prix dépend de la distance et du véhicule. Le prix exact s'affiche en FCFA avant de confirmer, et vous payez le rider à la fin de la course : en espèces, MTN MoMo ou Orange Money."
+      },
+      "rider": {
+        "label": "Devenir rider",
+        "answer": "Inscrivez-vous avec votre téléphone et choisissez « Rider ». Ajoutez votre véhicule et vos documents (CNI, permis, carte grise). Un administrateur GoBert les vérifie, en général en moins de 24 heures, puis vos services deviennent visibles et réservables."
+      },
+      "safety": {
+        "label": "Sécurité et SOS",
+        "answer": "Chaque rider est vérifié par un administrateur GoBert avant d'apparaître aux clients. Pendant la course, vous voyez la plaque du véhicule et pouvez partager le trajet. En cas d'urgence, touchez SOS 117 dans l'application ou appelez le 117."
+      }
     }
   },
   "install": {

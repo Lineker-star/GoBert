@@ -900,17 +900,43 @@
   },
   "assistant": {
     "title": "GoBert Assistant",
-    "subtitle": "Ask me anything about GoBert",
+    "subtitle": "Answers about GoBert, in English and French",
     "welcome": "Hi! How can I help you?",
     "placeholder": "Ask your question…",
     "send": "Send",
-    "offline": "You are offline. Messages will be sent when you reconnect.",
-    "offlineReply": "I'm offline right now. Try again in a moment.",
-    "talkHuman": "Talk to a human",
+    "offline": "You are offline. The answers below still work.",
+    "offlineReply": "You're offline, so I can't search right now. Here are the questions people ask most:",
+    "noMatch": "I don't have an answer to that yet. Here are the questions people ask most:",
+    "unavailable": "I can't search right now. Here are the questions people ask most:",
+    "talkHuman": "Talk to a person",
+    "humanHint": "Our team answers by e-mail{whatsapp, select, yes { and WhatsApp} other {}}.",
+    "emailUs": "E-mail {email}",
+    "whatsappUs": "WhatsApp",
+    "whatsappText": "Hello GoBert, I need help:",
+    "priceSample": "Typical prices for a {km} km trip (about {min} min):",
     "quick": {
-      "register": "How do I register my moto?",
-      "taxi": "Find me a taxi near the market",
-      "pricing": "What are the prices?"
+      "book": "How do I book a ride?",
+      "pricing": "What are the prices?",
+      "register": "How do I become a rider?",
+      "safety": "What do I do in an emergency?"
+    },
+    "topics": {
+      "book": {
+        "label": "How to book a ride",
+        "answer": "On the home page, tap \"Where to?\" and choose your destination, then a vehicle: moto, taxi, tricycle or truck. The price is shown in FCFA before you book. Confirm, and we contact verified riders near you. You can book as a guest, without an account."
+      },
+      "prices": {
+        "label": "Prices",
+        "answer": "Prices depend on the distance and the vehicle. Your exact price is shown in FCFA before you confirm, and you pay the rider at the end of the trip: cash, MTN MoMo or Orange Money."
+      },
+      "rider": {
+        "label": "Become a rider",
+        "answer": "Sign up with your phone and choose \"Rider\". Add your vehicle and your documents (ID, licence, vehicle papers). A GoBert admin checks them, usually in less than 24 hours, then your services become visible and bookable."
+      },
+      "safety": {
+        "label": "Safety and SOS",
+        "answer": "Every rider is checked by a GoBert admin before customers can see them. During a trip you see the vehicle plate and can share the trip. In an emergency, tap SOS 117 in the app or call 117."
+      }
     }
   },
   "install": {

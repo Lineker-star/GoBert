@@ -27,6 +27,7 @@ import type {
 import type { City, LatLng } from "./cities";
 import { newMediaPaths } from "./media";
 import { dataUrlToBlob } from "./image-compress";
+import type { KnowledgeHit } from "./assistant";
 
 type RpcError = { message: string; details?: string | null; hint?: string | null; code?: string };
 
@@ -312,3 +313,9 @@ export const acceptTrip = (id: string) => rpc<boolean>("accept_trip", { p_id: id
 export const declineTrip = (id: string) => rpc<void>("decline_trip", { p_id: id });
 export const setTripStatus = (id: string, status: string) => rpc<boolean>("set_trip_status", { p_id: id, p_status: status });
 export const incomingRequests = () => rpc<MockBooking[]>("incoming_requests");
+
+// ---------------------------------------------------------------- assistant
+
+/** Knowledge search for the assistant (no AI needed). Visitors may call it. */
+export const searchKnowledge = (question: string, locale: string) =>
+  rpc<KnowledgeHit[] | null>("search_knowledge", { p_query: question, p_locale: locale, p_limit: 3 });
