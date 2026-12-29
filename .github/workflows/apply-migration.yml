@@ -1,0 +1,137 @@
+# Applies ONE versioned migration from supabase/migrations to the production database.
+# Started only by hand, only from main. Order:
+#   1. a fresh encrypted backup with its restore test (backup.yml); stop if it fails
+#   2. the Test Lab builds the database from all migrations and takes its schema fingerprint
+#   3. refuse the file if it drops, truncates, deletes or rewrites anything (rule R8: ask first)
+#   4. apply it in ONE transaction (any error rolls everything back), with short lock timeouts
+#   5. compare production with the Test Lab; only known Supabase platform objects may differ
+#   6. gentle read-only smoke of the website
+# The hosted database has no migration history, so "supabase db push" is never used here: it would
+# try to re-apply every migration. Undo steps live in the header of each migration file.
+name: apply-migration
+on:
+  workflow_dispatch:
+    inputs:
+      migration:
+        description: "File name in supabase/migrations, e.g. 202612280012_rls_parity.sql"
+        required: true
+        type: string
+      confirm:
+        description: "Type APPLY to change the production database"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: apply-migration
+  cancel-in-progress: false
+env:
+  SUPABASE_CLI_VERSION: "3.7.0"
+
+jobs:
+  check-input:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MIGRATION: ${{ inputs.migration }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - name: Only from main, only when confirmed
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "run this from main only"; exit 1; }
+          [ "$CONFIRM" = "APPLY" ] || { echo "confirm must be APPLY"; exit 1; }
+          [[ "$MIGRATION" =~ ^[0-9]{12}_[a-z0-9_]+\.sql$ ]] || { echo "bad migration file name"; exit 1; }
+      - uses: actions/checkout@v4
+      - name: File exists and is not destructive
+        run: |
+          f="supabase/migrations/$MIGRATION"
+          [ -f "$f" ] || { echo "$f not found on main"; exit 1; }
+          # Comment lines (the undo notes) are ignored; everything else must be additive.
+          if grep -v '^[[:space:]]*--' "$f" | grep -Eiq '\b(drop|truncate|delete[[:space:]]+from|rename)\b|alter[[:space:]]+column[^;]*type\b'; then
+            echo "$f contains drop/truncate/delete/rename/type change: needs the owner's explicit approval and a separate plan"
+            grep -v '^[[:space:]]*--' "$f" | grep -Ein '\b(drop|truncate|delete[[:space:]]+from|rename)\b|alter[[:space:]]+column[^;]*type\b'
+            exit 1
+          fi
+          echo "OK: $f ($(wc -l < "$f") lines, additive)"
+
+  backup:
+    needs: check-input
+    uses: ./.github/workflows/backup.yml
+    secrets: inherit
+
+  lab:
+    needs: check-input
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - name: Build the database from all migrations
+        run: supabase db start
+      - name: Lab fingerprint
+        run: |
+          scripts/lab/guard.sh "$DB_URL"
+          mkdir -p out
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -At -F '|' -f supabase/checks/schema_fingerprint.sql > out/lab.txt
+          wc -l out/lab.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-fingerprint-for-apply
+          path: out/lab.txt
+          retention-days: 7
+
+  apply:
+    needs: [backup, lab]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      MIGRATION: ${{ inputs.migration }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lab-fingerprint-for-apply
+          path: out
+      - name: Production fingerprint before (read only)
+        run: |
+          [ -n "$SUPABASE_DB_URL" ] || { echo "secret SUPABASE_DB_URL missing"; exit 1; }
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -F '|' --single-transaction \
+            -c 'set transaction read only' -f supabase/checks/schema_fingerprint.sql > out/before.txt
+          echo "before vs lab (expected to differ by what the migration changes):"
+          supabase/checks/compare_fingerprints.sh out/before.txt out/lab.txt supabase/checks/fingerprint_platform_allow.txt || true
+      - name: Apply the migration (one transaction)
+        run: |
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 --single-transaction \
+            -c "set local lock_timeout = '5s'" -c "set local statement_timeout = '120s'" \
+            -f "supabase/migrations/$MIGRATION"
+          echo "applied $MIGRATION at $(date -u +%FT%TZ)"
+      - name: Production fingerprint after (read only) matches the Test Lab
+        run: |
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -F '|' --single-transaction \
+            -c 'set transaction read only' -f supabase/checks/schema_fingerprint.sql > out/after.txt
+          supabase/checks/compare_fingerprints.sh out/after.txt out/lab.txt supabase/checks/fingerprint_platform_allow.txt
+      - if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fingerprints-${{ github.run_id }}
+          path: out/
+          retention-days: 30
+
+  smoke:
+    needs: apply
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Website answers (read only, a few requests)
+        run: |
+          fail=0
+          for p in /fr /en /fr/directory /en/directory /fr/auth; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://gobert.online$p")
+            echo "$p -> $code"; [ "$code" = "200" ] || fail=1
+          done
+          exit $fail

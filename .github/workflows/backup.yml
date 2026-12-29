@@ -8,6 +8,7 @@
 name: backup
 on:
   workflow_dispatch:
+  workflow_call: # used by apply-migration.yml: a fresh backup before every production migration
   schedule:
     - cron: "15 1 * * *" # 02:15 in Cameroon
 permissions:
