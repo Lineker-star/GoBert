@@ -53,7 +53,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/restore" && cd "$RUNNER_TEMP/restore"
           supabase init --force >/dev/null
           prod_major=$(psql "$SUPABASE_DB_URL" -At -c "show server_version_num" | cut -c1-2)
-          sed -i "s/^major_version = .*/major_version = $prod_major/" supabase/config.toml
+          # CLI 3.x writes config.jsonc; older versions wrote config.toml.
+          cfg=supabase/config.jsonc; [ -f "$cfg" ] || cfg=supabase/config.toml
+          sed -i -E "s/(\"?major_version\"?[[:space:]]*[=:][[:space:]]*)[0-9]+/\1$prod_major/" "$cfg"
+          grep -Eq "\"?major_version\"?[[:space:]]*[=:][[:space:]]*$prod_major\b" "$cfg" \
+            || { echo "could not set Postgres $prod_major in $cfg"; exit 1; }
+          echo "restore target: Postgres $prod_major"
           supabase db start
           LOCAL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
           "$GITHUB_WORKSPACE/scripts/lab/guard.sh" "$LOCAL"
