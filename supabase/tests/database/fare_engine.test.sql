@@ -36,7 +36,7 @@ select is(pg_temp.item(fare_compute(300, 100, 25, 500, 1, 0, 2), 'minimum'), 150
 select is(pg_temp.total(fare_compute(300, 100, 25, 500, 1, 500, 1200)), 80300, 'large distance: 500 km');
 
 select is_empty($$
-  select f from (select fare_compute(round(random() * 2000), round(random() * 400), round(random() * 80), round(random() * 3000),
+  select f from (select fare_compute(round((random() * 2000)::numeric), round((random() * 400)::numeric), round((random() * 80)::numeric), round((random() * 3000)::numeric),
                                      1 + round((random() * 2)::numeric, 2), round((random() * 120)::numeric, 3), (random() * 300)::int,
                                      random() < 0.5) as f
                    from generate_series(1, 3000)) x
@@ -44,7 +44,7 @@ select is_empty($$
 $$, 'line items always add up exactly to the total (3000 random rules)');
 
 select is_empty($$
-  select i from (select fare_compute(round(random() * 2000), round(random() * 400), round(random() * 80), round(random() * 3000),
+  select i from (select fare_compute(round((random() * 2000)::numeric), round((random() * 400)::numeric), round((random() * 80)::numeric), round((random() * 3000)::numeric),
                                      1 + round((random() * 2)::numeric, 2), round((random() * 120)::numeric, 3), (random() * 300)::int, true) as f
                    from generate_series(1, 500)) x, jsonb_array_elements(f -> 'items') i
    where jsonb_typeof(i -> 'amount_xaf') <> 'number' or (i ->> 'amount_xaf')::numeric <> trunc((i ->> 'amount_xaf')::numeric)
