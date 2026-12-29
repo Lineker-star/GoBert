@@ -1,7 +1,7 @@
 -- "Notify me when a rider is online" (migration 0016, finding L7).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(15);
 
 -- A customer, a second customer, and an approved moto rider (offline) in Bertoua.
 insert into auth.users (instance_id, id, aud, role, is_anonymous, created_at, updated_at) values
@@ -46,6 +46,21 @@ select is((select count(*) from notifications where user_id = '00000000-0000-400
 set local role authenticated;
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-a000-0000000000c1"}', true);
 select is((request_rider_alert(4.5790, 13.6850, 'moto') ->> 'available')::boolean, true, 'a rider is already available: nothing stored');
+reset role;
+
+-- A guest must leave a phone number a rider can call; a registered customer need not.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-a000-0000000000c2","is_anonymous":true}', true);
+select throws_ok($$ select create_trip_quoted(quote_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto', 2300) ->> 'quote_id',
+                    '{"lat":4.5776,"lng":13.6848}', '{"lat":4.5895,"lng":13.6963}', p_passenger_phone => '12') $$,
+  'P0001', 'a phone number is required', 'a guest without a reachable phone cannot request a trip');
+select ok(create_trip_quoted(quote_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto', 2300) ->> 'quote_id',
+            '{"lat":4.5776,"lng":13.6848}', '{"lat":4.5895,"lng":13.6963}', p_passenger_phone => '+237 690 00 00 01') ->> 'id' is not null,
+  'a guest with a phone number can request a trip');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-a000-0000000000c1"}', true);
+select ok(create_trip_quoted(quote_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto', 2300) ->> 'quote_id',
+            '{"lat":4.5776,"lng":13.6848}', '{"lat":4.5895,"lng":13.6963}') ->> 'id' is not null,
+  'a registered customer is not asked for a phone here');
 reset role;
 
 select * from finish();

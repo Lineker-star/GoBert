@@ -76,6 +76,7 @@ const NOTIFICATION_LINK: Record<string, string> = {
   parcel_accepted: "/trips?tab=parcels",
   parcel_delivered: "/trips?tab=parcels",
   parcel_code_locked: "/trips?tab=parcels",
+  rider_available: "", // the trip planner (home page)
 };
 
 export function NotificationBell() {

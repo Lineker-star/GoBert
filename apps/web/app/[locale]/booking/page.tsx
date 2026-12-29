@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { vehicleFromQuery } from "@/lib/vehicle-param";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -64,8 +65,8 @@ export default function BookingPage() {
     const plat = parseFloat(q.get("plat") ?? "");
     const plng = parseFloat(q.get("plng") ?? "");
     if (Number.isFinite(plat) && Number.isFinite(plng)) setPickup({ lat: plat, lng: plng, label: q.get("plabel") || t("map.pinnedLocation") });
-    const v = q.get("vehicle") as RiderVehicle | null;
-    if (v && RIDER_VEHICLES.includes(v)) setVehicle(v);
+    const v = vehicleFromQuery(q); // ?vehicle= and the older ?service= links (L12)
+    if (v) setVehicle(v);
     setReady(true);
   }, [t]);
 

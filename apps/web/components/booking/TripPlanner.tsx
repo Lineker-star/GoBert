@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { ArrowUpDown, Banknote, CircleCheck, Clock, Crosshair, MapPin, Navigation, Route as RouteIcon, Smartphone, Sparkles, UserRound, Users, X } from "lucide-react";
+import { ArrowUpDown, Banknote, Bell, Phone, CircleCheck, Clock, Crosshair, MapPin, Navigation, Route as RouteIcon, Smartphone, Sparkles, UserRound, Users, X } from "lucide-react";
 import MapContainer from "@/components/map/MapContainer";
 import PlaceField, { type PlacePoint } from "./PlaceField";
 import { Alert, Avatar, Button, Input, cx } from "@/components/ui/primitives";
@@ -14,7 +14,7 @@ import { useAuth } from "@/lib/auth";
 import { useNearbyRiders } from "@/hooks/useProviders";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { reverseGeocode } from "@/lib/geocode";
-import { createBooking, type PaymentMethod } from "@/lib/booking-api";
+import { createBooking, requestRiderAlert, type PaymentMethod } from "@/lib/booking-api";
 import { useTripQuotes } from "@/hooks/useTripQuotes";
 import { ApiError } from "@/lib/api-error";
 import { isQuoteError } from "@/lib/fares";
@@ -24,13 +24,14 @@ import { getPublicProvider } from "@/lib/api";
 import { distanceM, inServiceArea } from "@/lib/cities";
 import { useCity } from "@/lib/city";
 import { landmarksFor } from "@/lib/constants";
+import { directoryHref, vehicleFromQuery } from "@/lib/vehicle-param";
 import { useErrorText } from "@/lib/errors";
 import { formatKm, formatXAF } from "@/lib/format";
-import type { PublicProvider } from "@/lib/mock-store";
+import type { PublicProvider, ServiceKey } from "@/lib/mock-store";
 
 /** Above this, the pickup may be on the wrong street: the user is asked to check the pin. */
 const POOR_ACCURACY_M = 40;
-const VEHICLE_SERVICE: Record<RiderVehicle, string> = { moto: "moto", taxi: "ride", tricycle: "express", truck: "cargo" };
+const VEHICLE_SERVICE: Record<RiderVehicle, ServiceKey> = { moto: "moto", taxi: "ride", tricycle: "express", truck: "cargo" };
 const PAYMENTS: { key: PaymentMethod; icon: React.ElementType }[] = [
   { key: "cash", icon: Banknote },
   { key: "mtn_momo", icon: Smartphone },
@@ -99,14 +100,16 @@ export default function TripPlanner() {
     return markers.filter((m) => ok.has(m.id));
   }, [markers, riders, service, vehicle]);
   const onlineCount = nearbyMarkers.length;
+  // "Notify me when a rider is online" (no rider near the pickup for this vehicle).
+  const [alertState, setAlertState] = useState<"idle" | "sending" | "set" | "available">("idle");
+  useEffect(() => setAlertState("idle"), [vehicle]);
 
   // Pre-select vehicle from ?vehicle= / ?service=
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    const v = q.get("vehicle") as RiderVehicle | null;
-    if (v && RIDER_VEHICLES.includes(v)) setVehicle(v);
-    else if (q.get("service") === "ride") setVehicle("taxi");
-    else if (q.get("service") === "cargo") setVehicle("truck");
+    // Both ?vehicle=moto and the older ?service=moto / ride / cargo links (L12).
+    const v = vehicleFromQuery(q);
+    if (v) setVehicle(v);
     // ?rider=…: a rider chosen in the directory.
     const id = q.get("rider");
     if (id) {
@@ -207,6 +210,14 @@ export default function TripPlanner() {
   const tripKey = [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng, vehicle].join(",");
   useEffect(() => setPriceNotice(null), [tripKey]);
 
+  // A place was chosen (list, search or landmark): go on to the other field if it is still empty (L8).
+  const choosePlace = (which: "pickup" | "dropoff", p: PlacePoint | null) => {
+    (which === "pickup" ? setPickup : setDropoff)(p);
+    if (!p) return setTarget(which);
+    if (which === "pickup" && !dropoff) setTarget("dropoff");
+    else if (which === "dropoff" && !pickup) setTarget("pickup");
+  };
+
   const swap = () => {
     setPickup(dropoff);
     setDropoff(pickup);
@@ -216,7 +227,9 @@ export default function TripPlanner() {
 
   const book = async () => {
     if (!pickup || !dropoff) return;
-    if (forOther && (otherName.trim().length < 2 || otherPhone.replace(/\D/g, "").length < 8)) return setError(t("planner.otherRequired"));
+    if (forOther && (otherName.trim().length < 2 || otherPhone.replace(/\D/g, "").length < 9)) return setError(t("planner.otherRequired"));
+    // A guest must leave a number the rider can call (the server refuses the request otherwise).
+    if ((!profile || isAnonymous) && !forOther && (profile?.phone || guestPhone).replace(/\D/g, "").length < 9) return setError(t("errors.phoneRequired"));
     if (distanceM(pickup, dropoff) < 20) return setError(t("planner.samePlace"));
     setBooking(true);
     setError(null);
@@ -258,6 +271,24 @@ export default function TripPlanner() {
         if (!fresh) setError(errorText(e));
       } else setError(errorText(e));
       setBooking(false);
+    }
+  };
+
+  const notifyMe = async () => {
+    const at = pickup ?? mapFocus;
+    if (!at) return;
+    setAlertState("sending");
+    setError(null);
+    try {
+      if (!session) {
+        const r = await signInAnonymous();
+        if (r.error) throw new Error(r.error);
+      }
+      const r = await requestRiderAlert({ lat: at.lat, lng: at.lng }, vehicle);
+      setAlertState(r.available ? "available" : "set");
+    } catch (e) {
+      setAlertState("idle");
+      setError(errorText(e));
     }
   };
 
@@ -390,7 +421,7 @@ export default function TripPlanner() {
             <PlaceField
               kind="pickup"
               value={pickup}
-              onChange={setPickup}
+              onChange={(p) => choosePlace("pickup", p)}
               near={near}
               active={target === "pickup"}
               onFocus={() => setTarget("pickup")}
@@ -401,7 +432,7 @@ export default function TripPlanner() {
             <PlaceField
               kind="dropoff"
               value={dropoff}
-              onChange={setDropoff}
+              onChange={(p) => choosePlace("dropoff", p)}
               near={near}
               active={target === "dropoff"}
               onFocus={() => setTarget("dropoff")}
@@ -436,7 +467,7 @@ export default function TripPlanner() {
                 {landmarksFor(elsewhere || !detected ? city : detected).slice(0, 8).map((p) => (
                   <button
                     key={p.key}
-                    onClick={() => (target === "pickup" ? setPickup : setDropoff)({ lat: p.lat, lng: p.lng, label: p.label })}
+                    onClick={() => choosePlace(target, { lat: p.lat, lng: p.lng, label: p.label })}
                     className="inline-flex items-center gap-1.5 rounded-full border border-grey bg-white px-3 h-9 text-sm font-semibold hover:border-green/50 hover:text-green"
                   >
                     <MapPin className="w-3.5 h-3.5 text-green" /> {p.label}
@@ -507,6 +538,21 @@ export default function TripPlanner() {
                 <div>
                   <Input type="tel" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} placeholder={t("booking.guestPhone")} />
                   <p className="mt-1 text-xs text-charcoal/50">{t("booking.guestPhoneHint")}</p>
+                </div>
+              )}
+              {onlineCount === 0 && (
+                <div data-testid="no-rider" className="space-y-2 rounded-2xl border border-orange/40 bg-orange/5 p-3">
+                  <p className="text-sm font-semibold text-charcoal">{t("planner.noRider", { vehicle: t(`vehicleTypes.${vehicle}`) })}</p>
+                  {alertState === "set" || alertState === "available" ? (
+                    <p role="status" className="text-sm text-green">{t(alertState === "set" ? "planner.notifySet" : "planner.riderNow")}</p>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={notifyMe} loading={alertState === "sending"}>
+                      <Bell className="h-4 w-4" /> {t("planner.notifyMe")}
+                    </Button>
+                  )}
+                  <Link href={`/${locale}${directoryHref(service)}`} className="flex items-center gap-1.5 text-sm font-bold text-green underline">
+                    <Phone className="h-4 w-4" /> {t("planner.callProvider")}
+                  </Link>
                 </div>
               )}
               {priceFailed && (

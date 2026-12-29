@@ -52,7 +52,8 @@
       "review_received": "You received a new review: {stars}/5.",
       "parcel_code_locked": "Too many wrong codes for {receiver}'s parcel. Create a new code.",
       "media_approved": "Your new photos are approved and visible to customers.",
-      "media_rejected": "Your new photos were not accepted. Reason: {reason}"
+      "media_rejected": "Your new photos were not accepted. Reason: {reason}",
+      "rider_available": "A rider is now online near you. You can book now."
     }
   },
   "roles": {
@@ -738,8 +739,8 @@
       "orange_money": "Pay the rider with Orange Money at the end of the trip."
     },
     "notesPlaceholder": "Note for the rider (e.g. I'm in front of the pharmacy)",
-    "guestPhone": "Your phone number (optional)",
-    "guestPhoneHint": "Shared with the rider only after they accept, so they can reach you.",
+    "guestPhone": "Your phone number",
+    "guestPhoneHint": "Required for guests: the rider calls this number if needed. Shared only after they accept.",
     "total": "Estimated total",
     "confirm": "Book {vehicle}",
     "queued": "You're offline. Your request will be sent automatically when you reconnect.",
@@ -992,7 +993,12 @@
     "gpsSearching": "Weak GPS signal, trying again. You can also type a place.",
     "gpsOff": "Location is off: the map shows {city}. Type a pickup or choose another town.",
     "gpsBlocked": "Location is blocked. Allow it in your phone or browser settings, or type a place.",
-    "abroad": "You seem to be outside Cameroon. Choose a town and the pickup place."
+    "abroad": "You seem to be outside Cameroon. Choose a town and the pickup place.",
+    "noRider": "No {vehicle} rider is online near you right now.",
+    "notifyMe": "Notify me when a rider is online",
+    "notifySet": "Done. If a rider comes online near you within the next hour, you will get a notification.",
+    "riderNow": "Good news: a rider is available now. You can book.",
+    "callProvider": "Call a provider directly"
   },
   "providerPage": {
     "notFound": "This provider is not available.",
@@ -1074,7 +1080,8 @@
     "rateLimited": "Too many requests in a short time. Please try again a little later.",
     "outsideArea": "GoBert only works in Cameroon. Choose a place in Cameroon.",
     "cityRequired": "Choose your main town.",
-    "pendingRequest": "You already have pending requests. Wait, or cancel one."
+    "pendingRequest": "You already have pending requests. Wait, or cancel one.",
+    "phoneRequired": "Enter a phone number the rider can call (9 digits)."
   },
   "push": {
     "title": "Notifications on this phone",

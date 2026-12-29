@@ -39,7 +39,7 @@ function toApiError(e: RpcError): ApiError {
   }
   if (e.hint === "rate_limited") return new ApiError(429, { error: "rate_limited" });
   if (isQuoteError(e.hint)) return new ApiError(409, { error: e.hint });
-  if (e.hint === "outside_area" || e.hint === "city_required") return new ApiError(422, { error: e.hint });
+  if (e.hint === "outside_area" || e.hint === "city_required" || e.hint === "phone_required") return new ApiError(422, { error: e.hint });
   if (/authentication required|sign in required|JWT/i.test(msg)) return new ApiError(401, { error: msg });
   if (/blocked|admin|forbidden|permission denied/i.test(msg)) return new ApiError(403, { error: msg });
   if (/unavailable/i.test(msg)) return new ApiError(409, { error: msg });
@@ -312,6 +312,9 @@ export const createTrip = (i: {
     p_passenger_phone: i.passenger_phone ?? null,
     p_notes: i.notes ?? null,
   });
+/** No rider online: leave one alert (1 hour). Returns available=true if one is already online. */
+export const requestRiderAlert = (lat: number, lng: number, vtype: string) =>
+  rpc<{ available: boolean; expires_at?: string }>("request_rider_alert", { p_lat: lat, p_lng: lng, p_vtype: vtype });
 export const getTrip = (id: string) => rpc<CustomerBooking | null>("get_trip", { p_id: id });
 export const acceptTrip = (id: string) => rpc<boolean>("accept_trip", { p_id: id });
 export const declineTrip = (id: string) => rpc<void>("decline_trip", { p_id: id });

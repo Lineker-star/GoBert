@@ -52,7 +52,8 @@
       "review_received": "Vous avez reçu un nouvel avis : {stars}/5.",
       "parcel_code_locked": "Trop de codes incorrects pour le colis de {receiver}. Créez un nouveau code.",
       "media_approved": "Vos nouvelles photos sont validées et visibles par les clients.",
-      "media_rejected": "Vos nouvelles photos n'ont pas été acceptées. Motif : {reason}"
+      "media_rejected": "Vos nouvelles photos n'ont pas été acceptées. Motif : {reason}",
+      "rider_available": "Un rider est maintenant en ligne près de vous. Vous pouvez réserver."
     }
   },
   "roles": {
@@ -738,8 +739,8 @@
       "orange_money": "Payez le rider par Orange Money à la fin de la course."
     },
     "notesPlaceholder": "Note pour le rider (ex. je suis devant la pharmacie)",
-    "guestPhone": "Votre numéro (facultatif)",
-    "guestPhoneHint": "Partagé avec le rider uniquement après acceptation, pour vous joindre.",
+    "guestPhone": "Votre numéro de téléphone",
+    "guestPhoneHint": "Obligatoire en invité : le rider vous appelle à ce numéro si besoin. Partagé uniquement après acceptation.",
     "total": "Total estimé",
     "confirm": "Réserver · {vehicle}",
     "queued": "Vous êtes hors ligne. Votre demande sera envoyée automatiquement à la reconnexion.",
@@ -992,7 +993,12 @@
     "gpsSearching": "Signal GPS faible, nouvelle tentative en cours. Vous pouvez aussi saisir un lieu.",
     "gpsOff": "Localisation désactivée : la carte montre {city}. Saisissez un départ ou choisissez une autre ville.",
     "gpsBlocked": "La localisation est bloquée. Autorisez-la dans les réglages du téléphone ou du navigateur, ou saisissez un lieu.",
-    "abroad": "Vous semblez être hors du Cameroun. Choisissez une ville et le lieu de départ."
+    "abroad": "Vous semblez être hors du Cameroun. Choisissez une ville et le lieu de départ.",
+    "noRider": "Aucun rider {vehicle} en ligne près de vous pour le moment.",
+    "notifyMe": "Me prévenir quand un rider est en ligne",
+    "notifySet": "C'est noté. Si un rider se connecte près de vous dans l'heure, vous recevrez une notification.",
+    "riderNow": "Bonne nouvelle : un rider est disponible maintenant. Vous pouvez réserver.",
+    "callProvider": "Appeler un prestataire directement"
   },
   "providerPage": {
     "notFound": "Ce prestataire n'est pas disponible.",
@@ -1074,7 +1080,8 @@
     "rateLimited": "Trop de demandes en peu de temps. Réessayez un peu plus tard.",
     "outsideArea": "GoBert fonctionne uniquement au Cameroun. Choisissez un lieu au Cameroun.",
     "cityRequired": "Choisissez votre ville principale.",
-    "pendingRequest": "Vous avez déjà des demandes en attente. Patientez ou annulez-en une."
+    "pendingRequest": "Vous avez déjà des demandes en attente. Patientez ou annulez-en une.",
+    "phoneRequired": "Saisissez un numéro que le rider peut appeler (9 chiffres)."
   },
   "push": {
     "title": "Notifications sur ce téléphone",

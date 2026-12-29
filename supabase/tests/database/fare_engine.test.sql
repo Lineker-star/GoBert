@@ -148,7 +148,7 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-0000000
 select throws_ok($$ select create_trip_quoted((select id from expired_case), '{"lat":4.5776,"lng":13.6848}', '{"lat":4.5895,"lng":13.6963}') $$,
   'GQ002', 'quote expired', 'an expired quote is rejected');
 select is((create_trip_quoted((select id from quote_case), '{"lat":4.5776,"lng":13.6848,"label":"A"}', '{"lat":4.5895,"lng":13.6963,"label":"B"}',
-                              p_vtype => 'moto') ->> 'fare_estimate_xaf')::int,
+                              p_passenger_phone => '+237 690 00 00 01', p_vtype => 'moto') ->> 'fare_estimate_xaf')::int,
           (quote_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto', 2300) ->> 'total_xaf')::int,
   'a valid quote books the trip at the quoted price');
 reset role;
@@ -180,7 +180,7 @@ begin
     perform set_config('request.jwt.claims', json_build_object('sub', t.uid, 'role', 'authenticated')::text, true);
     q := quote_trip(t.plat, t.plng, t.dlat, t.dlng, t.v, t.road);
     b := create_trip_quoted(q ->> 'quote_id', jsonb_build_object('lat', t.plat, 'lng', t.plng, 'label', 'Gate pickup'),
-                            jsonb_build_object('lat', t.dlat, 'lng', t.dlng, 'label', 'Gate dropoff'), 'cash', p_vtype => t.v);
+                            jsonb_build_object('lat', t.dlat, 'lng', t.dlng, 'label', 'Gate dropoff'), 'cash', p_passenger_phone => '690000001', p_vtype => t.v);
     insert into gate_results values (t.n, (q ->> 'total_xaf')::int, (b ->> 'id')::uuid);
   end loop;
 end $$;

@@ -6,9 +6,15 @@
 -- 'rider_available' (and a push, once push-dispatch knows the kind). One alert per person; it is
 -- deleted once used or when expired.
 --
--- Additive: one new table, three functions, one trigger. No existing row, column or function body
+-- Also: a guest (anonymous session) must give a reachable phone number (at least 9 digits) to
+-- request a trip, so a rider can call back. Enforced here for every booking path, old app versions
+-- included; the app asks for it before sending.
+--
+-- Additive: one new table, four functions, two triggers. No existing row, column or function body
 -- changes (set_online is untouched; the trigger watches providers.is_online).
 -- Undo, if ever needed:
+--   drop trigger if exists bookings_guest_phone on public.bookings;
+--   drop function if exists public.bookings_guest_phone();
 --   drop trigger if exists providers_rider_alerts on public.providers;
 --   drop function if exists public.rider_alerts_on_online();
 --   drop function if exists public.request_rider_alert(double precision, double precision, text);
@@ -93,3 +99,19 @@ grant execute on function public.request_rider_alert(double precision, double pr
 revoke execute on function public.cancel_rider_alert() from public, anon;
 grant execute on function public.cancel_rider_alert() to authenticated;
 revoke execute on function public.rider_alerts_on_online() from public, anon, authenticated;
+
+-- Guests must leave a phone number a rider can call (finding L7).
+create or replace function public.bookings_guest_phone() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from auth.users u where u.id = new.passenger_user and u.is_anonymous)
+     and length(regexp_replace(coalesce(new.passenger_phone, ''), '\D', '', 'g')) < 9 then
+    raise exception 'a phone number is required' using errcode = 'P0001', hint = 'phone_required';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.bookings_guest_phone() from public, anon, authenticated;
+
+drop trigger if exists bookings_guest_phone on public.bookings;
+create trigger bookings_guest_phone before insert on public.bookings
+  for each row execute function public.bookings_guest_phone();

@@ -55,6 +55,12 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
   }
 }
 
+/** "Notify me when a rider is online": one alert per person, valid 1 hour (needs a session, guest or not). */
+export async function requestRiderAlert(at: LatLng, vehicleType: VehicleType): Promise<{ available: boolean; expires_at?: string }> {
+  if (USE_MOCKS) return request("/api/mock/rider-alerts", { method: "POST", json: { ...at, vehicle_type: vehicleType } });
+  return sb.requestRiderAlert(at.lat, at.lng, vehicleType);
+}
+
 export async function getBooking(id: string): Promise<Booking | null> {
   if (!USE_MOCKS) return sb.getTrip(id).catch(() => null);
   return request<Booking>(`/api/mock/bookings?id=${id}`).catch(() => null);
