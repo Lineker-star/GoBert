@@ -52,7 +52,8 @@
       "review_received": "You received a new review: {stars}/5.",
       "parcel_code_locked": "Too many wrong codes for {receiver}'s parcel. Create a new code.",
       "media_approved": "Your new photos are approved and visible to customers.",
-      "media_rejected": "Your new photos were not accepted. Reason: {reason}"
+      "media_rejected": "Your new photos were not accepted. Reason: {reason}",
+      "rider_available": "A rider is now online near you. You can book now."
     }
   },
   "roles": {
@@ -738,8 +739,8 @@
       "orange_money": "Pay the rider with Orange Money at the end of the trip."
     },
     "notesPlaceholder": "Note for the rider (e.g. I'm in front of the pharmacy)",
-    "guestPhone": "Your phone number (optional)",
-    "guestPhoneHint": "Shared with the rider only after they accept, so they can reach you.",
+    "guestPhone": "Your phone number",
+    "guestPhoneHint": "Required for guests: the rider calls this number if needed. Shared only after they accept.",
     "total": "Estimated total",
     "confirm": "Book {vehicle}",
     "queued": "You're offline. Your request will be sent automatically when you reconnect.",
@@ -861,6 +862,9 @@
     "loading": "Loading map…",
     "failed": "Unable to load the map.",
     "retry": "Retry",
+    "noWebgl": "This phone cannot display the map.",
+    "slow": "The map is taking a long time to load.",
+    "useList": "You can still book: choose your places from the list or type them.",
     "panel": "Book a trip",
     "whereTo": "Where to?",
     "pinnedLocation": "Pinned location",
@@ -897,17 +901,43 @@
   },
   "assistant": {
     "title": "GoBert Assistant",
-    "subtitle": "Ask me anything about GoBert",
+    "subtitle": "Answers about GoBert, in English and French",
     "welcome": "Hi! How can I help you?",
     "placeholder": "Ask your question…",
     "send": "Send",
-    "offline": "You are offline. Messages will be sent when you reconnect.",
-    "offlineReply": "I'm offline right now. Try again in a moment.",
-    "talkHuman": "Talk to a human",
+    "offline": "You are offline. The answers below still work.",
+    "offlineReply": "You're offline, so I can't search right now. Here are the questions people ask most:",
+    "noMatch": "I don't have an answer to that yet. Here are the questions people ask most:",
+    "unavailable": "I can't search right now. Here are the questions people ask most:",
+    "talkHuman": "Talk to a person",
+    "humanHint": "Our team answers by e-mail{whatsapp, select, yes { and WhatsApp} other {}}.",
+    "emailUs": "E-mail {email}",
+    "whatsappUs": "WhatsApp",
+    "whatsappText": "Hello GoBert, I need help:",
+    "priceSample": "Typical prices for a {km} km trip (about {min} min):",
     "quick": {
-      "register": "How do I register my moto?",
-      "taxi": "Find me a taxi near the market",
-      "pricing": "What are the prices?"
+      "book": "How do I book a ride?",
+      "pricing": "What are the prices?",
+      "register": "How do I become a rider?",
+      "safety": "What do I do in an emergency?"
+    },
+    "topics": {
+      "book": {
+        "label": "How to book a ride",
+        "answer": "On the home page, tap \"Where to?\" and choose your destination, then a vehicle: moto, taxi, tricycle or truck. The price is shown in FCFA before you book. Confirm, and we contact verified riders near you. You can book as a guest, without an account."
+      },
+      "prices": {
+        "label": "Prices",
+        "answer": "Prices depend on the distance and the vehicle. Your exact price is shown in FCFA before you confirm, and you pay the rider at the end of the trip: cash, MTN MoMo or Orange Money."
+      },
+      "rider": {
+        "label": "Become a rider",
+        "answer": "Sign up with your phone and choose \"Rider\". Add your vehicle and your documents (ID, licence, vehicle papers). A GoBert admin checks them, usually in less than 24 hours, then your services become visible and bookable."
+      },
+      "safety": {
+        "label": "Safety and SOS",
+        "answer": "Every rider is checked by a GoBert admin before customers can see them. During a trip you see the vehicle plate and can share the trip. In an emergency, tap SOS 117 in the app or call 117."
+      }
     }
   },
   "install": {
@@ -963,7 +993,12 @@
     "gpsSearching": "Weak GPS signal, trying again. You can also type a place.",
     "gpsOff": "Location is off: the map shows {city}. Type a pickup or choose another town.",
     "gpsBlocked": "Location is blocked. Allow it in your phone or browser settings, or type a place.",
-    "abroad": "You seem to be outside Cameroon. Choose a town and the pickup place."
+    "abroad": "You seem to be outside Cameroon. Choose a town and the pickup place.",
+    "noRider": "No {vehicle} rider is online near you right now.",
+    "notifyMe": "Notify me when a rider is online",
+    "notifySet": "Done. If a rider comes online near you within the next hour, you will get a notification.",
+    "riderNow": "Good news: a rider is available now. You can book.",
+    "callProvider": "Call a provider directly"
   },
   "providerPage": {
     "notFound": "This provider is not available.",
@@ -1045,7 +1080,8 @@
     "rateLimited": "Too many requests in a short time. Please try again a little later.",
     "outsideArea": "GoBert only works in Cameroon. Choose a place in Cameroon.",
     "cityRequired": "Choose your main town.",
-    "pendingRequest": "You already have pending requests. Wait, or cancel one."
+    "pendingRequest": "You already have pending requests. Wait, or cancel one.",
+    "phoneRequired": "Enter a phone number the rider can call (9 digits)."
   },
   "push": {
     "title": "Notifications on this phone",
@@ -1055,5 +1091,24 @@
     "denied": "Notifications are blocked. Allow them for GoBert in your phone or browser settings.",
     "install": "On iPhone, first add GoBert to your home screen, then open it from its icon.",
     "failed": "That did not work. Check your connection and try again."
+  },
+  "fare": {
+    "pricing": "Calculating the price…",
+    "nightBadge": "Night fare",
+    "nightHint": "Night fare: applies from 10 pm to 6 am.",
+    "breakdown": "Price details",
+    "updated": "The price changed: {price}. Check it, then tap again to book.",
+    "expired": "This price is no longer valid. A new price was calculated: check it, then book.",
+    "unavailable": "Price unavailable right now. Check your connection.",
+    "retry": "Try again",
+    "items": {
+      "base": "Pickup fee",
+      "distance": "Distance",
+      "time": "Time",
+      "night": "Night surcharge",
+      "rounding": "Rounding",
+      "minimum": "Minimum fare top-up",
+      "total": "Total"
+    }
   }
 }

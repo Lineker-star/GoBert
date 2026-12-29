@@ -1,6 +1,7 @@
 import { queueRequest } from "./offline-queue";
 import { request, USE_MOCKS } from "./api";
 import * as sb from "./sb-api";
+import type { TripQuote } from "./fares";
 import type { MockBooking, PublicProvider, PaymentMethod, VehicleType as StoreVehicleType } from "./mock-store";
 
 export { USE_MOCKS };
@@ -12,14 +13,17 @@ export type { PaymentMethod };
 
 export type DirectoryProvider = PublicProvider;
 export type Booking = MockBooking & { provider?: PublicProvider | null; provider_phone?: string | null };
-export type Estimate = { fare_estimate_xaf: number; distance_m: number; eta_min: number };
+export type { TripQuote };
 
-/** Fare estimate. Pass the road distance from the routing engine when known. */
-export async function estimateFare(pickup: LatLng, dropoff: LatLng, vehicleType: VehicleType, roadDistanceM?: number): Promise<Estimate> {
+/**
+ * Signed price of a trip, computed by the server (one fare engine for every screen), valid
+ * 10 minutes. Ask once the road distance is known; without it the server prices the straight line.
+ */
+export async function quoteTrip(pickup: LatLng, dropoff: LatLng, vehicleType: VehicleType, roadDistanceM?: number): Promise<TripQuote> {
   if (USE_MOCKS) {
-    return request<Estimate>("/api/mock/estimate", { method: "POST", json: { pickup, dropoff, vehicle_type: vehicleType, distance_m: roadDistanceM } });
+    return request<TripQuote>("/api/mock/quote", { method: "POST", json: { pickup, dropoff, vehicle_type: vehicleType, distance_m: roadDistanceM } });
   }
-  return sb.estimateTrip(pickup, dropoff, vehicleType, roadDistanceM);
+  return sb.quoteTrip(pickup, dropoff, vehicleType, roadDistanceM);
 }
 
 export type CreateBookingInput = {
@@ -31,7 +35,8 @@ export type CreateBookingInput = {
   dropoff: LatLngLabel;
   payment_method: PaymentMethod;
   notes?: string;
-  distance_m?: number;
+  /** From quoteTrip(): the booking costs exactly the quoted price. The app never sends a price. */
+  quote_id: string;
   /** Rider chosen by the customer, who gets the request first. */
   rider_id?: string | null;
 };
@@ -48,6 +53,12 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
     }
     throw e;
   }
+}
+
+/** "Notify me when a rider is online": one alert per person, valid 1 hour (needs a session, guest or not). */
+export async function requestRiderAlert(at: LatLng, vehicleType: VehicleType): Promise<{ available: boolean; expires_at?: string }> {
+  if (USE_MOCKS) return request("/api/mock/rider-alerts", { method: "POST", json: { ...at, vehicle_type: vehicleType } });
+  return sb.requestRiderAlert(at.lat, at.lng, vehicleType);
 }
 
 export async function getBooking(id: string): Promise<Booking | null> {

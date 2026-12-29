@@ -23,3 +23,6 @@ GOBERT_HARDENING_PROMPT.md
 apps/web/playwright-report/
 apps/web/test-results/
 lab-out/
+
+# Claude Code local files (agent worktrees, local settings)
+.claude/

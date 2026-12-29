@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { ArrowUpDown, Banknote, CircleCheck, Clock, Crosshair, MapPin, Navigation, Route as RouteIcon, Smartphone, Sparkles, UserRound, Users, X } from "lucide-react";
+import { ArrowUpDown, Banknote, Bell, Phone, CircleCheck, Clock, Crosshair, MapPin, Navigation, Route as RouteIcon, Smartphone, Sparkles, UserRound, Users, X } from "lucide-react";
 import MapContainer from "@/components/map/MapContainer";
 import PlaceField, { type PlacePoint } from "./PlaceField";
 import { Alert, Avatar, Button, Input, cx } from "@/components/ui/primitives";
@@ -14,20 +14,24 @@ import { useAuth } from "@/lib/auth";
 import { useNearbyRiders } from "@/hooks/useProviders";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { reverseGeocode } from "@/lib/geocode";
-import { getRoute, type Route } from "@/lib/routing";
-import { createBooking, estimateFare, type Estimate, type PaymentMethod } from "@/lib/booking-api";
+import { createBooking, requestRiderAlert, type PaymentMethod } from "@/lib/booking-api";
+import { useTripQuotes } from "@/hooks/useTripQuotes";
+import { ApiError } from "@/lib/api-error";
+import { isQuoteError } from "@/lib/fares";
+import { FareBreakdown, NightBadge, PriceSkeleton } from "./Fare";
 import { RIDER_VEHICLES, type RiderVehicle } from "@/lib/domain";
 import { getPublicProvider } from "@/lib/api";
 import { distanceM, inServiceArea } from "@/lib/cities";
 import { useCity } from "@/lib/city";
 import { landmarksFor } from "@/lib/constants";
+import { directoryHref, vehicleFromQuery } from "@/lib/vehicle-param";
 import { useErrorText } from "@/lib/errors";
 import { formatKm, formatXAF } from "@/lib/format";
-import type { PublicProvider } from "@/lib/mock-store";
+import type { PublicProvider, ServiceKey } from "@/lib/mock-store";
 
 /** Above this, the pickup may be on the wrong street: the user is asked to check the pin. */
 const POOR_ACCURACY_M = 40;
-const VEHICLE_SERVICE: Record<RiderVehicle, string> = { moto: "moto", taxi: "ride", tricycle: "express", truck: "cargo" };
+const VEHICLE_SERVICE: Record<RiderVehicle, ServiceKey> = { moto: "moto", taxi: "ride", tricycle: "express", truck: "cargo" };
 const PAYMENTS: { key: PaymentMethod; icon: React.ElementType }[] = [
   { key: "cash", icon: Banknote },
   { key: "mtn_momo", icon: Smartphone },
@@ -65,13 +69,13 @@ export default function TripPlanner() {
   const [dropoff, setDropoff] = useState<PlacePoint | null>(null);
   const [target, setTarget] = useState<"pickup" | "dropoff">("dropoff");
   const [vehicle, setVehicle] = useState<RiderVehicle>("moto");
-  const [route, setRoute] = useState<Route | null>(null);
-  const [estimates, setEstimates] = useState<Partial<Record<RiderVehicle, Estimate>>>({});
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [notes, setNotes] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The price changed before booking (expired quote): shown, and the customer taps again. */
+  const [priceNotice, setPriceNotice] = useState<string | null>(null);
   const [gpsAsked, setGpsAsked] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(true);
   /** Last automatic pickup: where, how precise, when. */
@@ -96,14 +100,16 @@ export default function TripPlanner() {
     return markers.filter((m) => ok.has(m.id));
   }, [markers, riders, service, vehicle]);
   const onlineCount = nearbyMarkers.length;
+  // "Notify me when a rider is online" (no rider near the pickup for this vehicle).
+  const [alertState, setAlertState] = useState<"idle" | "sending" | "set" | "available">("idle");
+  useEffect(() => setAlertState("idle"), [vehicle]);
 
   // Pre-select vehicle from ?vehicle= / ?service=
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    const v = q.get("vehicle") as RiderVehicle | null;
-    if (v && RIDER_VEHICLES.includes(v)) setVehicle(v);
-    else if (q.get("service") === "ride") setVehicle("taxi");
-    else if (q.get("service") === "cargo") setVehicle("truck");
+    // Both ?vehicle=moto and the older ?service=moto / ride / cargo links (L12).
+    const v = vehicleFromQuery(q);
+    if (v) setVehicle(v);
     // ?rider=…: a rider chosen in the directory.
     const id = q.get("rider");
     if (id) {
@@ -199,41 +205,18 @@ export default function TripPlanner() {
     [locale, t, pickup, dropoff, setPickup],
   );
 
-  // Route + fares whenever both ends are known. (By position: a new label changes nothing.)
-  const [pLat, pLng, dLat, dLng] = [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng];
-  useEffect(() => {
-    if (pLat == null || pLng == null || dLat == null || dLng == null) {
-      setRoute(null);
-      setEstimates({});
-      return;
-    }
-    const pickup = { lat: pLat, lng: pLng };
-    const dropoff = { lat: dLat, lng: dLng };
-    const ctrl = new AbortController();
-    let refined = false;
-    const fares = (distance?: number) =>
-      Promise.all(RIDER_VEHICLES.map((v) => estimateFare(pickup, dropoff, v, distance).then((e) => [v, e] as const).catch(() => null))).then((list) => {
-        const next: Partial<Record<RiderVehicle, Estimate>> = {};
-        list.forEach((x) => x && (next[x[0]] = x[1]));
-        return next;
-      });
-    // Show prices right away from the straight-line distance, then refine with the road route
-    // (the public routing server can take several seconds on mobile networks).
-    void fares().then((quick) => {
-      if (!ctrl.signal.aborted && !refined) setEstimates(quick);
-    });
-    getRoute(pickup, dropoff, ctrl.signal).then((r) => {
-      if (ctrl.signal.aborted) return;
-      setRoute(r);
-      if (!r.road) return; // straight-line fallback: the quick estimate already covers it
-      void fares(r.distance_m).then((next) => {
-        if (ctrl.signal.aborted || Object.keys(next).length === 0) return;
-        refined = true;
-        setEstimates(next);
-      });
-    });
-    return () => ctrl.abort();
-  }, [pLat, pLng, dLat, dLng]);
+  // Route, then ONE server price per vehicle (by position: a new label changes nothing).
+  const { route, quotes, pricing, failed: priceFailed, bookable, refresh: refreshQuote, retry: retryQuotes } = useTripQuotes(pickup, dropoff);
+  const tripKey = [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng, vehicle].join(",");
+  useEffect(() => setPriceNotice(null), [tripKey]);
+
+  // A place was chosen (list, search or landmark): go on to the other field if it is still empty (L8).
+  const choosePlace = (which: "pickup" | "dropoff", p: PlacePoint | null) => {
+    (which === "pickup" ? setPickup : setDropoff)(p);
+    if (!p) return setTarget(which);
+    if (which === "pickup" && !dropoff) setTarget("dropoff");
+    else if (which === "dropoff" && !pickup) setTarget("pickup");
+  };
 
   const swap = () => {
     setPickup(dropoff);
@@ -244,18 +227,29 @@ export default function TripPlanner() {
 
   const book = async () => {
     if (!pickup || !dropoff) return;
-    if (forOther && (otherName.trim().length < 2 || otherPhone.replace(/\D/g, "").length < 8)) return setError(t("planner.otherRequired"));
+    if (forOther && (otherName.trim().length < 2 || otherPhone.replace(/\D/g, "").length < 9)) return setError(t("planner.otherRequired"));
+    // A guest must leave a number the rider can call (the server refuses the request otherwise).
+    if ((!profile || isAnonymous) && !forOther && (profile?.phone || guestPhone).replace(/\D/g, "").length < 9) return setError(t("errors.phoneRequired"));
     if (distanceM(pickup, dropoff) < 20) return setError(t("planner.samePlace"));
     setBooking(true);
     setError(null);
+    setPriceNotice(null);
     try {
+      // Book only at a price the customer has seen. An expired quote is renewed first; if the
+      // new price differs, it is shown and the customer confirms again.
+      const { quote, changed } = await bookable(vehicle);
+      if (!quote) throw new Error("network");
+      if (changed) {
+        setPriceNotice(t("fare.updated", { price: formatXAF(quote.total_xaf, locale) }));
+        setBooking(false);
+        return;
+      }
       let passengerId = session?.user.id;
       if (!session) {
         const r = await signInAnonymous();
         if (r.error) throw new Error(r.error);
         passengerId = r.userId;
       }
-      const est = estimates[vehicle];
       const b = await createBooking({
         passenger_id: passengerId ?? "anon",
         passenger_name: forOther ? otherName.trim() : profile?.full_name ?? null,
@@ -266,12 +260,35 @@ export default function TripPlanner() {
         dropoff,
         payment_method: payment,
         notes: notes.trim() || undefined,
-        distance_m: route?.distance_m ?? est?.distance_m,
+        quote_id: quote.quote_id,
       });
       router.push(`/${locale}/booking?id=${b.id}`);
     } catch (e) {
-      setError(errorText(e));
+      if (e instanceof ApiError && isQuoteError(e.payload?.error)) {
+        // Refused by the server (expired, clock off…): show the new price, never book it silently.
+        const fresh = await refreshQuote(vehicle);
+        setPriceNotice(fresh ? t("fare.updated", { price: formatXAF(fresh.total_xaf, locale) }) : null);
+        if (!fresh) setError(errorText(e));
+      } else setError(errorText(e));
       setBooking(false);
+    }
+  };
+
+  const notifyMe = async () => {
+    const at = pickup ?? mapFocus;
+    if (!at) return;
+    setAlertState("sending");
+    setError(null);
+    try {
+      if (!session) {
+        const r = await signInAnonymous();
+        if (r.error) throw new Error(r.error);
+      }
+      const r = await requestRiderAlert({ lat: at.lat, lng: at.lng }, vehicle);
+      setAlertState(r.available ? "available" : "set");
+    } catch (e) {
+      setAlertState("idle");
+      setError(errorText(e));
     }
   };
 
@@ -279,7 +296,7 @@ export default function TripPlanner() {
   // Rounded to about 100 m: GPS refinements must not keep moving the map.
   const fitKey = dropoff || pickupMode === "manual" ? fitPoints.map((p) => `${p.lat.toFixed(3)},${p.lng.toFixed(3)}`).join("|") : "";
   const focusKey = !elsewhere && gpsHere ? "gps" : city.name;
-  const estimate = estimates[vehicle];
+  const estimate = quotes[vehicle];
   const ready = !!pickup && !!dropoff;
   // What the panel hides: the left side on computers, the bottom on phones.
   const [screen, setScreen] = useState<{ w: number; h: number } | null>(null);
@@ -404,7 +421,7 @@ export default function TripPlanner() {
             <PlaceField
               kind="pickup"
               value={pickup}
-              onChange={setPickup}
+              onChange={(p) => choosePlace("pickup", p)}
               near={near}
               active={target === "pickup"}
               onFocus={() => setTarget("pickup")}
@@ -415,7 +432,7 @@ export default function TripPlanner() {
             <PlaceField
               kind="dropoff"
               value={dropoff}
-              onChange={setDropoff}
+              onChange={(p) => choosePlace("dropoff", p)}
               near={near}
               active={target === "dropoff"}
               onFocus={() => setTarget("dropoff")}
@@ -450,7 +467,7 @@ export default function TripPlanner() {
                 {landmarksFor(elsewhere || !detected ? city : detected).slice(0, 8).map((p) => (
                   <button
                     key={p.key}
-                    onClick={() => (target === "pickup" ? setPickup : setDropoff)({ lat: p.lat, lng: p.lng, label: p.label })}
+                    onClick={() => choosePlace(target, { lat: p.lat, lng: p.lng, label: p.label })}
                     className="inline-flex items-center gap-1.5 rounded-full border border-grey bg-white px-3 h-9 text-sm font-semibold hover:border-green/50 hover:text-green"
                   >
                     <MapPin className="w-3.5 h-3.5 text-green" /> {p.label}
@@ -475,7 +492,7 @@ export default function TripPlanner() {
 
               <div className="space-y-2" role="radiogroup" aria-label={t("booking.chooseVehicle")}>
                 {RIDER_VEHICLES.map((v) => {
-                  const e = estimates[v];
+                  const e = quotes[v];
                   const on = vehicle === v;
                   return (
                     <button
@@ -492,7 +509,10 @@ export default function TripPlanner() {
                         <span className="block font-bold">{t(`vehicleTypes.${v}`)}</span>
                         <span className="block text-xs text-charcoal/55">{t(`booking.vehicleHint.${v}`)}</span>
                       </span>
-                      <span className="text-right font-extrabold">{e ? formatXAF(e.fare_estimate_xaf, locale) : "…"}</span>
+                      <span className="flex flex-col items-end gap-1 text-right font-extrabold">
+                        {e ? formatXAF(e.total_xaf, locale) : pricing ? <PriceSkeleton /> : "—"}
+                        {e?.night && <NightBadge />}
+                      </span>
                     </button>
                   );
                 })}
@@ -520,10 +540,41 @@ export default function TripPlanner() {
                   <p className="mt-1 text-xs text-charcoal/50">{t("booking.guestPhoneHint")}</p>
                 </div>
               )}
+              {onlineCount === 0 && (
+                <div data-testid="no-rider" className="space-y-2 rounded-2xl border border-orange/40 bg-orange/5 p-3">
+                  <p className="text-sm font-semibold text-charcoal">{t("planner.noRider", { vehicle: t(`vehicleTypes.${vehicle}`) })}</p>
+                  {alertState === "set" || alertState === "available" ? (
+                    <p role="status" className="text-sm text-green">{t(alertState === "set" ? "planner.notifySet" : "planner.riderNow")}</p>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={notifyMe} loading={alertState === "sending"}>
+                      <Bell className="h-4 w-4" /> {t("planner.notifyMe")}
+                    </Button>
+                  )}
+                  <Link href={`/${locale}${directoryHref(service)}`} className="flex items-center gap-1.5 text-sm font-bold text-green underline">
+                    <Phone className="h-4 w-4" /> {t("planner.callProvider")}
+                  </Link>
+                </div>
+              )}
+              {priceFailed && (
+                <Alert tone="orange">
+                  {t("fare.unavailable")}{" "}
+                  <button type="button" onClick={retryQuotes} className="font-bold underline">
+                    {t("fare.retry")}
+                  </button>
+                </Alert>
+              )}
+              {estimate && <FareBreakdown quote={estimate} />}
+              {priceNotice && <Alert tone="orange">{priceNotice}</Alert>}
               {error && <Alert tone="red">{error}</Alert>}
               <Button block size="lg" variant="accent" onClick={book} loading={booking} disabled={!estimate}>
                 {directRider?.is_online && <span className="sr-only">{directRider.display_name} — </span>}
-                {t("planner.book", { vehicle: t(`vehicleTypes.${vehicle}`), price: estimate ? formatXAF(estimate.fare_estimate_xaf, locale) : "…" })}
+                {estimate ? (
+                  t("planner.book", { vehicle: t(`vehicleTypes.${vehicle}`), price: formatXAF(estimate.total_xaf, locale) })
+                ) : (
+                  <>
+                    {t("booking.confirm", { vehicle: t(`vehicleTypes.${vehicle}`) })} {pricing && <PriceSkeleton className="ml-2" />}
+                  </>
+                )}
               </Button>
               {!session && (
                 <p className="flex items-center justify-center gap-1.5 text-center text-xs text-charcoal/55">

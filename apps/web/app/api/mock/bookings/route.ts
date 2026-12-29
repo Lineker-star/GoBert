@@ -6,6 +6,7 @@ import {
   toPublicProvider,
   listBookingsForPassenger,
   listBookingsForProvider,
+  MockQuoteError,
   type MockBooking,
   type PaymentMethod,
   type VehicleType,
@@ -46,22 +47,31 @@ export async function POST(req: NextRequest) {
     notes?: string;
     distance_m?: number;
     rider_id?: string | null;
+    quote_id?: string;
   }>(req);
   if (!b.vehicle_type || !VEHICLES.includes(b.vehicle_type)) return bad("invalid vehicle_type");
   if (!validPoint(b.pickup) || !validPoint(b.dropoff)) return bad("invalid pickup or dropoff");
   if (!inServiceArea(b.pickup) || !inServiceArea(b.dropoff)) return bad("outside_area", 422);
-  const booking = createBooking({
-    passenger_id: b.passenger_id ?? "anon",
-    vehicle_type: b.vehicle_type,
-    pickup: { lat: b.pickup.lat, lng: b.pickup.lng, label: String(b.pickup.label ?? "") },
-    dropoff: { lat: b.dropoff.lat, lng: b.dropoff.lng, label: String(b.dropoff.label ?? "") },
-    payment_method: b.payment_method && PAYMENTS.includes(b.payment_method) ? b.payment_method : "cash",
-    passenger_name: b.passenger_name ?? null,
-    passenger_phone: b.passenger_phone ?? null,
-    notes: b.notes?.slice(0, 300) ?? null,
-    distance_m: Number(b.distance_m) || null,
-    rider_id: b.rider_id ?? null,
-  });
+  // Like create_trip_quoted(): the price comes only from the signed quote.
+  if (!b.quote_id) return bad("quote_invalid", 409);
+  let booking: MockBooking;
+  try {
+    booking = createBooking({
+      passenger_id: b.passenger_id ?? "anon",
+      vehicle_type: b.vehicle_type,
+      pickup: { lat: b.pickup.lat, lng: b.pickup.lng, label: String(b.pickup.label ?? "") },
+      dropoff: { lat: b.dropoff.lat, lng: b.dropoff.lng, label: String(b.dropoff.label ?? "") },
+      payment_method: b.payment_method && PAYMENTS.includes(b.payment_method) ? b.payment_method : "cash",
+      passenger_name: b.passenger_name ?? null,
+      passenger_phone: b.passenger_phone ?? null,
+      notes: b.notes?.slice(0, 300) ?? null,
+      rider_id: b.rider_id ?? null,
+      quote_id: b.quote_id,
+    });
+  } catch (e) {
+    if (e instanceof MockQuoteError) return bad(e.code, 409);
+    throw e;
+  }
   return json(forCustomer(booking));
 }
 

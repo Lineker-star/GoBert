@@ -25,7 +25,7 @@ for (const locale of ["fr", "en"] as const) {
     await expect(page.getByRole("heading", { name: t.whereTo })).toBeVisible();
     await expect(page.getByRole("button", { name: /Bertoua/ }).first()).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: t.hospital }).first().click();
-    // The fare comes from estimate_trip() in the local database.
+    // The fare is a signed quote from quote_trip() in the local database (no number before it arrives).
     await expect(page.getByRole("button", { name: t.book })).toBeVisible({ timeout: 20_000 });
     expect(errors).toEqual([]);
   });
@@ -75,3 +75,56 @@ test("bundled fonts load and are used", async ({ page }) => {
   expect(fonts.heading).toMatch(/^"?heading"?,/);
   expect(errors).toEqual([]);
 });
+
+// ------------------------------------------------------------------ assistant (Phase 2, L2)
+// Kept as a separate block so it merges cleanly with other changes to this file.
+// The assistant answers from search_knowledge() in the lab database: no AI provider, and every
+// outside request is blocked, so these pass only if the database search really answers.
+const ASSISTANT = {
+  fr: {
+    pricing: "Quels sont les tarifs ?",
+    priceAnswer: /Prix indicatifs pour un trajet de 5 km[\s\S]*Moto : [\d\s  ]+ FCFA[\s\S]*Camion : [\d\s  ]+ FCFA/,
+    book: "Comment réserver une course ?",
+    bookAnswer: /Où allez-vous/,
+    unknown: "zzz qwerty xylophone",
+    noMatch: "Je n'ai pas encore de réponse",
+  },
+  en: {
+    pricing: "What are the prices?",
+    priceAnswer: /Typical prices for a 5 km trip[\s\S]*Moto: [\d,]+ FCFA[\s\S]*Truck: [\d,]+ FCFA/,
+    book: "How do I book a ride?",
+    bookAnswer: /Where to\?/,
+    unknown: "zzz qwerty xylophone",
+    noMatch: "I don't have an answer to that yet",
+  },
+} as const;
+const OFFLINE_TEXT = /I'm offline right now|Je suis hors ligne pour le moment|can't search right now|ne peux pas chercher/;
+
+for (const locale of ["fr", "en"] as const) {
+  const a = ASSISTANT[locale];
+
+  test(`${locale}: assistant answers suggested questions from the database`, async ({ page }) => {
+    const errors: string[] = [];
+    await localOnly(page, errors);
+    await page.goto(`/${locale}/assistant`);
+
+    // Suggested question: live prices from estimate_trip().
+    await page.getByRole("button", { name: a.pricing }).click();
+    const answers = page.getByTestId("assistant-answer");
+    await expect(answers.first()).toContainText(a.priceAnswer, { timeout: 20_000 });
+
+    // Typed question: a knowledge row in the visitor's language.
+    await page.getByRole("textbox").fill(a.book);
+    await page.getByRole("textbox").press("Enter");
+    await expect(answers.nth(1)).toContainText(a.bookAnswer, { timeout: 20_000 });
+
+    // Unknown question: built-in answers and a person to talk to, never "offline".
+    await page.getByRole("textbox").fill(a.unknown);
+    await page.getByRole("textbox").press("Enter");
+    await expect(answers.nth(2)).toContainText(a.noMatch, { timeout: 20_000 });
+    await expect(answers.nth(2).locator('a[href="mailto:support@gobert.online"]')).toBeVisible();
+
+    await expect(page.getByText(OFFLINE_TEXT)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}

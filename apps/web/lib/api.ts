@@ -27,6 +27,7 @@ import type {
   TransactionKind,
 } from "./mock-store";
 import type { City, LatLng } from "./cities";
+import { cleanQuestion, type KnowledgeHit } from "./assistant";
 
 export { ApiError };
 export const USE_MOCKS = typeof process !== "undefined" && process.env.NEXT_PUBLIC_USE_MOCKS === "true";
@@ -263,3 +264,15 @@ export const pickupParcel = (id: string, providerId: string) =>
   USE_MOCKS ? post<{ ok: boolean }>(`/api/mock/express/${id}/pickup`, { provider_id: providerId }) : sb.pickupParcel(id);
 export const deliverParcel = (id: string, providerId: string, otp: string) =>
   USE_MOCKS ? post<{ ok: boolean }>(`/api/mock/express/${id}/deliver`, { provider_id: providerId, otp }) : sb.deliverParcel(id, otp);
+
+// ---------------------------------------------------------------- assistant
+
+/** Asks the assistant's knowledge search. Throws when the search cannot be reached. */
+export async function askAssistant(question: string, locale: string): Promise<KnowledgeHit[]> {
+  const q = cleanQuestion(question);
+  if (!q) return [];
+  const hits = USE_MOCKS
+    ? (await post<{ items: KnowledgeHit[] }>("/api/mock/assistant", { question: q, locale })).items
+    : await sb.searchKnowledge(q, locale);
+  return hits ?? [];
+}

@@ -7,6 +7,13 @@ export type GeoState = { position: Fix | null; status: GeoStatus };
 
 const WATCHDOG_MS = 35_000;
 const RETRY_MS = 4_000;
+/** "Finding your location…" never spins longer than this: the page then offers typing or a place list. */
+export const LOCATING_GIVE_UP_MS = 8_000;
+
+/** Status once the give-up delay has passed: still nothing → unavailable (the search goes on quietly). */
+export function afterGiveUp(s: GeoState): GeoState {
+  return s.status === "locating" && !s.position ? { ...s, status: "unavailable" } : s;
+}
 
 /**
  * Live, filtered GPS position.
@@ -22,6 +29,7 @@ export function useGeolocation(active = false, { background = false }: { backgro
   const wanted = useRef(false);
   const lastFixAt = useRef(0);
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const giveUp = useRef<ReturnType<typeof setTimeout> | null>(null);
   const backgroundRef = useRef(background);
   backgroundRef.current = background;
 
@@ -63,7 +71,10 @@ export function useGeolocation(active = false, { background = false }: { backgro
       retry.current = setTimeout(() => open(), RETRY_MS);
     };
     lastFixAt.current = Date.now();
-    geo.getCurrentPosition(onFix, () => undefined, { enableHighAccuracy: false, maximumAge: 15_000, timeout: 8_000 });
+    geo.getCurrentPosition(onFix, (err) => {
+      // A refused permission is handled by the watch below; a fast "no signal" is shown at once.
+      if (wanted.current && err.code !== err.PERMISSION_DENIED) setState((s) => (s.position ? s : { ...s, status: "unavailable" }));
+    }, { enableHighAccuracy: false, maximumAge: 15_000, timeout: LOCATING_GIVE_UP_MS });
     watchId.current = geo.watchPosition(onFix, fail, { enableHighAccuracy: true, maximumAge: 0, timeout: 25_000 });
   }, [clear, onFix]);
 
@@ -74,11 +85,15 @@ export function useGeolocation(active = false, { background = false }: { backgro
     }
     wanted.current = true;
     setState((s) => (s.status === "watching" && s.position ? s : { ...s, status: s.position ? "watching" : "locating" }));
+    if (giveUp.current) clearTimeout(giveUp.current);
+    giveUp.current = setTimeout(() => setState(afterGiveUp), LOCATING_GIVE_UP_MS);
     open();
   }, [open]);
 
   const stop = useCallback(() => {
     wanted.current = false;
+    if (giveUp.current) clearTimeout(giveUp.current);
+    giveUp.current = null;
     clear();
   }, [clear]);
 

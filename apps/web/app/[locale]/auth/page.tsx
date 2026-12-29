@@ -12,6 +12,7 @@ import { isValidCameroonMobile, normalizePhone } from "@/lib/format";
 import { CitySelect } from "@/components/city/CityPicker";
 import { Alert, Button, Field, Input, Select, cx } from "@/components/ui/primitives";
 import { LanguageSwitcher, Logo } from "@/components/ui/brand";
+import LegalLinks from "@/components/ui/LegalLinks";
 
 const PREFIXES = [
   { code: "+237", label: "🇨🇲 +237" },
@@ -561,6 +562,7 @@ export default function AuthPage() {
                   <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5 h-5 w-5 accent-[#087C55]" />
                   <span>{t("auth.terms")}</span>
                 </label>
+                <LegalLinks email={false} className="-mt-2 pl-8" />
                 {errorMsg && !["name_required", "invalid_email", "city_required"].includes(error ?? "") && <Alert tone="red">{errorMsg}</Alert>}
                 <Button type="submit" block size="lg" variant="accent" loading={busy}>
                   {role && role !== "customer" ? t("auth.continueToOnboarding") : t("auth.createAccount")}

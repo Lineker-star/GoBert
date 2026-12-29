@@ -12,7 +12,9 @@ export function useErrorText() {
       if (e instanceof ApiError && e.status === 429) return t("errors.rateLimited");
       if (code === "outside_area") return t("errors.outsideArea");
       if (code === "city_required") return t("errors.cityRequired");
+      if (code === "phone_required") return t("errors.phoneRequired");
       if (/pending request/.test(code)) return t("errors.pendingRequest");
+      if (code === "quote_expired" || code === "quote_invalid" || code === "quote_mismatch") return t("fare.expired");
       if (/blocked/.test(code)) return t("auth.errors.blocked");
       if (code === "queued") return t("booking.queued");
       if (code === "anonymous_disabled" || code === "captcha_failed" || code === "rate_limited") return t(`auth.errors.${code}`);

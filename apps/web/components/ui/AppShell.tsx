@@ -24,6 +24,7 @@ import { formatDate } from "@/lib/format";
 import { Avatar, PageLoader, cx } from "./primitives";
 import { LanguageSwitcher, Logo } from "./brand";
 import { InstallAppButton, InstallBanner } from "@/components/pwa/InstallApp";
+import LegalLinks from "./LegalLinks";
 
 type NavItem = { href: string; label: string; icon: React.ElementType; match?: string[]; mobile?: boolean };
 
@@ -75,6 +76,7 @@ const NOTIFICATION_LINK: Record<string, string> = {
   parcel_accepted: "/trips?tab=parcels",
   parcel_delivered: "/trips?tab=parcels",
   parcel_code_locked: "/trips?tab=parcels",
+  rider_available: "", // the trip planner (home page)
 };
 
 export function NotificationBell() {
@@ -204,6 +206,7 @@ function Sidebar({ nav, isActive }: { nav: NavItem[]; isActive: (i: NavItem) => 
             {t("nav.signIn")}
           </Link>
         )}
+        <LegalLinks email={false} className="px-1 pt-1" />
       </div>
     </aside>
   );

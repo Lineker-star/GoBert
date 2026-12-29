@@ -94,7 +94,10 @@ export type Activity = {
 
 export type DayStat = { day: string; trips: number; completed: number; cancelled: number; revenue_xaf: number; rentals: number; parcels: number; signups: number; applications: number };
 export type AuditRow = { id: string; actor: string | null; actor_name: string | null; action: string; entity: string; entity_id: string | null; reason: string | null; at: string };
-export type PricingRule = { vehicle_type: string; base_fare: number; per_km: number; per_min: number; min_fare: number };
+/** night_multiplier: applied from 22:00 to 06:00 (Douala time); 1 = no night surcharge. */
+export type PricingRule = { vehicle_type: string; base_fare: number; per_km: number; per_min: number; min_fare: number; night_multiplier: number };
+/** A price computed by the server fare engine (admin_fare_preview), with its line items. */
+export type FarePreview = { total_xaf: number; night: boolean; items: { code: string; amount_xaf: number }[] };
 export type AISettings = { id?: string; enabled: boolean; model: string; system_prompt: string; rate_limit?: number; usage?: { requests: number; input_tokens: number; output_tokens: number } };
 
 async function get<T>(path: string): Promise<T | null> {
@@ -177,8 +180,18 @@ export async function documentUrl(doc: Doc): Promise<string | null> {
 
 export async function getPricing(): Promise<PricingRule[]> {
   if (USE_MOCKS) return [];
-  const { data } = await supabase.from("pricing_rules").select("vehicle_type, base_fare, per_km, per_min, min_fare");
-  return (data ?? []) as PricingRule[];
+  const { data } = await supabase.from("pricing_rules").select("vehicle_type, base_fare, per_km, per_min, min_fare, night_multiplier");
+  return ((data ?? []) as PricingRule[]).map((r) => ({ ...r, night_multiplier: Number(r.night_multiplier ?? 1) }));
+}
+
+/** What a rule would charge, computed by the same engine as every customer price (no copy of the formula here). */
+export async function farePreview(rule: PricingRule, km: number, minutes: number, night: boolean): Promise<FarePreview | null> {
+  const r = { base_fare: rule.base_fare, per_km: rule.per_km, per_min: rule.per_min, min_fare: rule.min_fare, night_multiplier: rule.night_multiplier };
+  if (USE_MOCKS) {
+    const res = await send("/api/mock/admin/fare-preview", "POST", { rule: r, km, minutes, night });
+    return res.ok ? (res.data as FarePreview) : null;
+  }
+  return rpc<FarePreview>("admin_fare_preview", { p_rule: r, p_km: km, p_minutes: minutes, p_night: night }).catch(() => null);
 }
 
 // ------------------------------------------------------------------ writes
@@ -269,7 +282,14 @@ export async function cancelTrip(id: string, reason: string) {
 
 export async function setPricing(r: PricingRule) {
   if (USE_MOCKS) return { ok: false, error: "Disponible uniquement avec Supabase" };
-  return rpcResult("admin_set_pricing", { p_vtype: r.vehicle_type, p_base: r.base_fare, p_per_km: r.per_km, p_per_min: r.per_min, p_min: r.min_fare });
+  return rpcResult("admin_set_pricing", {
+    p_vtype: r.vehicle_type,
+    p_base: r.base_fare,
+    p_per_km: r.per_km,
+    p_per_min: r.per_min,
+    p_min: r.min_fare,
+    p_night: r.night_multiplier,
+  });
 }
 
 export async function getAISettings(): Promise<AISettings | null> {
