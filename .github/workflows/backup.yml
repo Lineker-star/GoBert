@@ -63,8 +63,15 @@ jobs:
           LOCAL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
           "$GITHUB_WORKSPACE/scripts/lab/guard.sh" "$LOCAL"
           start=$(date +%s)
+          # Data is loaded as the local supabase_admin, which owns Supabase's internal
+          # storage tables (for example storage.buckets_vectors); postgres may not write them.
+          LOCAL_ADMIN=postgresql://supabase_admin:postgres@127.0.0.1:54322/postgres
+          "$GITHUB_WORKSPACE/scripts/lab/guard.sh" "$LOCAL_ADMIN"
           psql "$LOCAL" --single-transaction -v ON_ERROR_STOP=1 -q \
-            -f "$RUNNER_TEMP/dump/roles.sql" -f "$RUNNER_TEMP/dump/schema.sql" \
+            -f "$RUNNER_TEMP/dump/roles.sql" -f "$RUNNER_TEMP/dump/schema.sql" 2> "$RUNNER_TEMP/schema-warnings.txt" > /dev/null \
+            || { grep -v WARNING "$RUNNER_TEMP/schema-warnings.txt" | tail -20; exit 1; }
+          echo "schema restored ($(grep -c WARNING "$RUNNER_TEMP/schema-warnings.txt") grant warnings on extension functions, expected)"
+          psql "$LOCAL_ADMIN" --single-transaction -v ON_ERROR_STOP=1 -q \
             -c 'set session_replication_role = replica' -f "$RUNNER_TEMP/dump/data.sql" > /dev/null
           echo "restore took $(( $(date +%s) - start )) s"
           psql "$LOCAL" -v ON_ERROR_STOP=1 -At -F '|' -f "$GITHUB_WORKSPACE/supabase/checks/row_counts.sql" > "$RUNNER_TEMP/restored-counts.txt"
