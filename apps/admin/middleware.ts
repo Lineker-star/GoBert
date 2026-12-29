@@ -31,6 +31,8 @@ function allowed(ip: string): boolean {
 
 export function middleware(req: NextRequest) {
   if (RULES.length === 0) return NextResponse.next();
+  // robots.txt ("Disallow: /") stays readable from anywhere: the domain root fetches it from here.
+  if (req.nextUrl.pathname === "/robots.txt") return NextResponse.next();
   const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || "";
   if (!ip || !allowed(ip)) return new NextResponse("Not found", { status: 404, headers: { "X-Robots-Tag": "noindex" } });
   return NextResponse.next();
