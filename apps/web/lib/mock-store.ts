@@ -5,7 +5,8 @@
 // Never import runtime values from this file in client components; use the
 // client API wrappers in lib/*-api.ts instead. `import type` is fine.
 
-import { randomInt } from "node:crypto";
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { clampDistance, computeFare, isNightInDouala, tripMinutes, type FareRule, type TripQuote } from "./fares";
 import { loadPersisted, persist } from "./mock-persist";
 import { RIDER_SERVICES, PRIMARY_SERVICE, BUSINESS_PRIMARY, RIDER_DOCS, BUSINESS_DOCS, DISPATCH_RADIUS } from "./domain";
 import { BUILT_IN_CITIES, findCity, inServiceArea, nearestCity, plain, type City } from "./cities";
@@ -1091,13 +1092,20 @@ export function updateProviderSettings(
 // Fares
 // ---------------------------------------------------------------------------
 
-const PRICING: Record<VehicleType, { base: number; perKm: number; perMin: number; min: number }> = {
-  moto: { base: 300, perKm: 100, perMin: 25, min: 500 },
-  taxi: { base: 500, perKm: 150, perMin: 30, min: 800 },
-  tricycle: { base: 400, perKm: 120, perMin: 25, min: 600 },
-  truck: { base: 1000, perKm: 300, perMin: 50, min: 2000 },
-  car_rental: { base: 5000, perKm: 200, perMin: 50, min: 5000 },
+const PRICING: Record<VehicleType, FareRule> = {
+  moto: { base_fare: 300, per_km: 100, per_min: 25, min_fare: 500, night_multiplier: 1 },
+  taxi: { base_fare: 500, per_km: 150, per_min: 30, min_fare: 800, night_multiplier: 1 },
+  tricycle: { base_fare: 400, per_km: 120, per_min: 25, min_fare: 600, night_multiplier: 1 },
+  truck: { base_fare: 1000, per_km: 300, per_min: 50, min_fare: 2000, night_multiplier: 1 },
+  car_rental: { base_fare: 5000, per_km: 200, per_min: 50, min_fare: 5000, night_multiplier: 1 },
 };
+
+/** Same as fare_trip() in the database: one engine (lib/fares.ts) for every mock price. */
+function tripFare(pickup: { lat: number; lng: number }, dropoff: { lat: number; lng: number }, vtype: VehicleType, roadM?: number | null, at = new Date()) {
+  const distM = clampDistance(haversineM(pickup, dropoff), roadM);
+  const minutes = tripMinutes(distM);
+  return { ...computeFare(PRICING[vtype] ?? PRICING.moto, distM, minutes, isNightInDouala(at)), distance_m: distM, eta_min: minutes };
+}
 
 export function estimateFare(
   pickup: { lat: number; lng: number },
@@ -1105,15 +1113,69 @@ export function estimateFare(
   vtype: VehicleType,
   roadM?: number | null,
 ) {
-  const straight = haversineM(pickup, dropoff);
-  const distM = roadM ? Math.round(Math.min(Math.max(roadM, straight), straight * 4 + 3000)) : straight;
-  const km = distM / 1000;
-  const rule = PRICING[vtype] ?? PRICING.moto;
-  // ~25 km/h average urban speed
-  const minutes = Math.max(2, Math.round((km / 25) * 60));
-  const raw = rule.base + rule.perKm * km + rule.perMin * minutes;
-  const fare = Math.max(rule.min, Math.round(raw / 25) * 25);
-  return { fare_estimate_xaf: fare, distance_m: distM, eta_min: minutes };
+  const f = tripFare(pickup, dropoff, vtype, roadM);
+  return { fare_estimate_xaf: f.total_xaf, distance_m: f.distance_m, eta_min: f.eta_min, night: f.night };
+}
+
+/** What the admin pricing screen previews (admin_fare_preview() in the database). */
+export function previewFare(rule: FareRule, km: number, minutes: number, night: boolean) {
+  return { ...computeFare(rule, Math.round(km * 1000), minutes, night), km, minutes };
+}
+
+// Signed, stateless quotes, like quote_trip() / create_trip_quoted(). The key lives in this
+// server process (on globalThis: every route bundle must use the same one).
+const QUOTE_TTL_S = 600;
+const quoteKey = () => {
+  const k = globalThis as unknown as { __GB_QUOTE_KEY__?: Buffer };
+  return (k.__GB_QUOTE_KEY__ ??= randomBytes(32));
+};
+const sixDp = (n: number) => Number(n).toFixed(6);
+const signQuote = (payload: string) => createHmac("sha256", quoteKey()).update(payload).digest("hex");
+
+export class MockQuoteError extends Error {
+  constructor(public code: "quote_invalid" | "quote_expired" | "quote_mismatch") {
+    super(code);
+  }
+}
+
+export function quoteTrip(
+  pickup: { lat: number; lng: number },
+  dropoff: { lat: number; lng: number },
+  vtype: VehicleType,
+  roadM?: number | null,
+  at = new Date(),
+): TripQuote {
+  const p = { lat: Number(sixDp(pickup.lat)), lng: Number(sixDp(pickup.lng)) };
+  const d = { lat: Number(sixDp(dropoff.lat)), lng: Number(sixDp(dropoff.lng)) };
+  const f = tripFare(p, d, vtype, roadM, at);
+  const expires = Math.floor(at.getTime() / 1000) + QUOTE_TTL_S;
+  const payload = ["q1", vtype, sixDp(p.lat), sixDp(p.lng), sixDp(d.lat), sixDp(d.lng), f.distance_m, f.eta_min, f.total_xaf, f.night ? 1 : 0, expires].join(":");
+  return {
+    quote_id: `${payload}:${signQuote(payload)}`,
+    vehicle_type: vtype,
+    total_xaf: f.total_xaf,
+    items: f.items,
+    night: f.night,
+    distance_m: f.distance_m,
+    eta_min: f.eta_min,
+    expires_at: new Date(expires * 1000).toISOString(),
+  };
+}
+
+/** Checks a quote against the trip and returns what it says; throws MockQuoteError like the database. */
+export function verifyQuote(quoteId: string, pickup: { lat: number; lng: number }, dropoff: { lat: number; lng: number }, vtype?: string) {
+  const id = String(quoteId ?? "");
+  const parts = id.split(":");
+  if (id.length > 300 || parts.length !== 12 || parts[0] !== "q1") throw new MockQuoteError("quote_invalid");
+  const expected = Buffer.from(signQuote(parts.slice(0, 11).join(":")));
+  const given = Buffer.from(parts[11]);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new MockQuoteError("quote_invalid");
+  if (Number(parts[10]) * 1000 < Date.now()) throw new MockQuoteError("quote_expired");
+  const [, v, plat, plng, dlat, dlng] = parts;
+  if ((vtype && vtype !== v) || sixDp(pickup.lat) !== plat || sixDp(pickup.lng) !== plng || sixDp(dropoff.lat) !== dlat || sixDp(dropoff.lng) !== dlng) {
+    throw new MockQuoteError("quote_mismatch");
+  }
+  return { vehicle_type: v as VehicleType, distance_m: Number(parts[6]), eta_min: Number(parts[7]), total_xaf: Number(parts[8]), night: parts[9] === "1" };
 }
 
 // ---------------------------------------------------------------------------
@@ -1133,8 +1195,13 @@ export function createBooking(input: {
   notes?: string | null;
   distance_m?: number | null;
   rider_id?: string | null;
+  /** Signed quote from quoteTrip(): the booking costs exactly what was quoted. */
+  quote_id?: string | null;
 }): MockBooking {
-  const est = estimateFare(input.pickup, input.dropoff, input.vehicle_type, input.distance_m);
+  const quoted = input.quote_id ? verifyQuote(input.quote_id, input.pickup, input.dropoff, input.vehicle_type) : null;
+  const est = quoted
+    ? { fare_estimate_xaf: quoted.total_xaf, distance_m: quoted.distance_m, eta_min: quoted.eta_min }
+    : estimateFare(input.pickup, input.dropoff, input.vehicle_type, input.distance_m);
   const rider = input.rider_id ? getProvider(input.rider_id) : undefined;
   const riderOk =
     isShown(rider) &&
@@ -1910,10 +1977,11 @@ export function listAllRentalRequests(): RentalRequest[] {
 // Express
 // ---------------------------------------------------------------------------
 
+/** Same as fare_parcel() in the database: size-based rule, straight line, no minimum. */
 export function parcelFare(size: ParcelSize, distanceM = 0): number {
   const base = size === "small" ? 500 : size === "medium" ? 1000 : 2000;
   const perKm = size === "large" ? 200 : 100;
-  return Math.round((base + (distanceM / 1000) * perKm) / 25) * 25;
+  return computeFare({ base_fare: base, per_km: perKm, per_min: 0, min_fare: 0, night_multiplier: 1 }, distanceM, 0).total_xaf;
 }
 
 const newCode = () => String(randomInt(1000, 10000));
