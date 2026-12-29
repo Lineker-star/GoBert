@@ -7,7 +7,8 @@
 export const MAX_QUESTION = 300;
 
 /** Mail address that really receives support mail (confirmed by the owner). */
-export const SUPPORT_EMAIL = "support@gobert.online";
+import { SUPPORT_EMAIL } from "@/lib/site";
+export { SUPPORT_EMAIL };
 
 /** Built-in answers, shown when the search finds nothing (keys of assistant.topics.*). */
 export const TOPICS = ["book", "prices", "rider", "safety"] as const;
