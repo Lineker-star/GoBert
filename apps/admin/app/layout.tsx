@@ -7,6 +7,9 @@ import "./globals.css";
 const jakarta = localFont({ src: "./fonts/plus-jakarta-sans-latin-var.woff2", weight: "200 800", variable: "--font-jakarta", display: "swap" });
 const inter = localFont({ src: "./fonts/inter-latin-var.woff2", weight: "100 900", variable: "--font-inter", display: "swap" });
 
+// Rendered per request so that its scripts carry that request's CSP nonce (middleware.ts).
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: { default: "GoBert Admin", template: "%s · GoBert Admin" },
   description: "GoBert administration console — verification of riders and service providers.",

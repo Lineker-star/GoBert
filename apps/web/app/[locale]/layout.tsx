@@ -16,9 +16,9 @@ const body = localFont({ src: "../fonts/inter-latin-var.woff2", weight: "100 900
 
 const locales = ["fr", "en"];
 
-export function generateStaticParams() {
-  return locales.map((locale) => ({ locale }));
-}
+// Every page is rendered per request so that its scripts carry that request's CSP nonce
+// (middleware.ts, lib/csp.ts). A page built in advance would have no nonce and be blocked.
+export const dynamic = "force-dynamic";
 
 export const viewport: Viewport = {
   width: "device-width",

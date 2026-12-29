@@ -5,52 +5,8 @@ import { fileURLToPath } from "url";
 const withNextIntl = createNextIntlPlugin("./i18n.ts");
 const withBundleAnalyzer = bundleAnalyzer({ enabled: process.env.ANALYZE === "true" });
 
-const isDev = process.env.NODE_ENV !== "production";
-const supabaseHost = (() => {
-  try {
-    return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").host;
-  } catch {
-    return "";
-  }
-})();
-// Plain http only for a database on this machine (the Test Lab); anything else stays https.
-const localDb = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(supabaseHost);
-const sb = supabaseHost ? (localDb ? `http://${supabaseHost} ws://${supabaseHost}` : `https://${supabaseHost} wss://${supabaseHost}`) : "";
-
-// Optional replacements for the public map services (see lib/map-services.ts).
-const origin = (url) => {
-  try {
-    return new URL(String(url).replace(/[{}]/g, "")).origin;
-  } catch {
-    return "";
-  }
-};
-const mapOrigins = [
-  process.env.NEXT_PUBLIC_TILE_URL,
-  process.env.NEXT_PUBLIC_OSRM_URL,
-  process.env.NEXT_PUBLIC_PHOTON_URL,
-  process.env.NEXT_PUBLIC_NOMINATIM_URL,
-].map(origin).filter(Boolean).join(" ");
-
-// Content-Security-Policy: only the services the app really uses.
-const csp = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${isDev ? " 'unsafe-eval'" : ""}`,
-  "frame-src https://challenges.cloudflare.com",
-  "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://i.pravatar.cc ${mapOrigins} ${supabaseHost ? `${localDb ? "http" : "https"}://${supabaseHost}` : ""}`,
-  "font-src 'self' data:",
-  `connect-src 'self' ${sb} ${mapOrigins} https://router.project-osrm.org https://nominatim.openstreetmap.org https://photon.komoot.io https://tile.openstreetmap.org https://challenges.cloudflare.com${isDev ? " ws: http://localhost:*" : ""}`,
-  "worker-src 'self' blob:",
-  "manifest-src 'self'",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "object-src 'none'",
-].join("; ");
-
+// The Content-Security-Policy is set per request in middleware.ts (lib/csp.ts), with a nonce.
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: csp },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

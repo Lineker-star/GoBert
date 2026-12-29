@@ -1,5 +1,6 @@
 import createMiddleware from "next-intl/middleware";
 import { NextRequest, NextResponse } from "next/server";
+import { buildCsp, cspHeaderName, newNonce } from "@/lib/csp";
 
 const intl = createMiddleware({
   locales: ["fr", "en"],
@@ -11,7 +12,8 @@ const intl = createMiddleware({
 const MOCKS_ENABLED = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 
 export default function middleware(req: NextRequest) {
-  if (req.nextUrl.pathname.startsWith("/api/mock")) {
+  const { pathname } = req.nextUrl;
+  if (pathname.startsWith("/api/mock")) {
     if (!MOCKS_ENABLED) return new NextResponse("Not found", { status: 404 });
     const origin = req.headers.get("origin") ?? "";
     // Only the local admin console may call the demo API cross-origin.
@@ -27,7 +29,19 @@ export default function middleware(req: NextRequest) {
     for (const [k, v] of Object.entries(cors)) if (v) res.headers.set(k, v);
     return res;
   }
-  return intl(req);
+  // Other API routes (CSP reports) are not pages: no locale, no page policy.
+  if (pathname.startsWith("/api/")) return NextResponse.next();
+
+  // Pages: a fresh nonce per request. Next.js reads it from the request's policy header and puts
+  // it on its own scripts; the browser gets the same policy on the response.
+  const nonce = newNonce();
+  const csp = buildCsp(nonce);
+  const name = cspHeaderName();
+  req.headers.set(name, csp);
+  req.headers.set("x-nonce", nonce);
+  const res = intl(req);
+  res.headers.set(name, csp);
+  return res;
 }
 
 export const config = {
