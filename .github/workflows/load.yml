@@ -46,6 +46,7 @@ jobs:
           supabase status -o env > lab.env
           set -a; . ./lab.env; set +a
           key="${ANON_KEY:-${PUBLISHABLE_KEY:-}}"
+          # nosemgrep: unsafe-add-mask-workflow-command -- a throwaway key of this machine's local Supabase, not user input
           echo "::add-mask::$key"
           { echo "SUPABASE_URL=$API_URL"; echo "SUPABASE_ANON_KEY=$key"; echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"; echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$key"; } >> "$GITHUB_ENV"
           rm lab.env
@@ -60,7 +61,11 @@ jobs:
           for i in $(seq 60); do curl -sf -o /dev/null "$BASE_URL/fr" && exit 0; sleep 2; done
           cat ../../next.log; exit 1
       - name: k6 ${{ inputs.scenario }}
-        run: k6 run --summary-export k6-summary.json "tests/load/${{ inputs.scenario }}.js"
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          case "$SCENARIO" in *[!a-z0-9_-]*|"") echo "::error::bad scenario name"; exit 1;; esac
+          k6 run --summary-export k6-summary.json "tests/load/$SCENARIO.js"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
         with:

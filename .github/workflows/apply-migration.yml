@@ -53,7 +53,10 @@ jobs:
   backup:
     needs: check-input
     uses: ./.github/workflows/backup.yml
-    secrets: inherit
+    # Only the two secrets the backup needs, not every repository secret.
+    secrets:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
 
   lab:
     needs: check-input

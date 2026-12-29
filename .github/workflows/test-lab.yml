@@ -150,12 +150,14 @@ jobs:
           set -a; . ./lab.env; set +a
           key="${ANON_KEY:-${PUBLISHABLE_KEY:-}}"
           [ -n "$key" ] && [ -n "${API_URL:-}" ] || { echo "::error::supabase status did not give API_URL and an anon key"; sed -E 's/=.*/=…/' lab.env; exit 1; }
+          # nosemgrep: unsafe-add-mask-workflow-command -- a throwaway key of this machine's local Supabase, not user input
           echo "::add-mask::$key"
           echo "SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
           echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
           echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$key" >> "$GITHUB_ENV"
           # The lab's own service key, only so the bundle check can prove it is not in the browser files.
           svc="${SERVICE_ROLE_KEY:-${SECRET_KEY:-}}"
+          # nosemgrep: unsafe-add-mask-workflow-command -- a throwaway key of this machine's local Supabase, not user input
           if [ -n "$svc" ]; then echo "::add-mask::$svc"; echo "LAB_SERVICE_KEY=$svc" >> "$GITHUB_ENV"; fi
           rm lab.env
       - run: scripts/lab/guard.sh
