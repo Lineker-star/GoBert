@@ -2,7 +2,8 @@
 # Started only by hand, only from main. Order:
 #   1. a fresh encrypted backup with its restore test (backup.yml); stop if it fails
 #   2. the Test Lab builds the database from all migrations and takes its schema fingerprint
-#   3. refuse the file if it drops, truncates, deletes or rewrites anything (rule R8: ask first)
+#   3. refuse the file if it drops, truncates, deletes, updates or renames data (rule R8: ask first;
+#      supabase/checks/migration_guard.sh)
 #   4. apply it in ONE transaction (any error rolls everything back), with short lock timeouts
 #   5. compare production with the Test Lab; only known Supabase platform objects may differ
 #   6. gentle read-only smoke of the website
@@ -46,13 +47,8 @@ jobs:
         run: |
           f="supabase/migrations/$MIGRATION"
           [ -f "$f" ] || { echo "$f not found on main"; exit 1; }
-          # Comment lines (the undo notes) are ignored; everything else must be additive.
-          if grep -v '^[[:space:]]*--' "$f" | grep -Eiq '\b(drop|delete[[:space:]]+from|rename)\b|(^|;)[[:space:]]*truncate\b|alter[[:space:]]+column[^;]*type\b'; then
-            echo "$f contains drop/truncate/delete/rename/type change: needs the owner's explicit approval and a separate plan"
-            grep -v '^[[:space:]]*--' "$f" | grep -Ein '\b(drop|delete[[:space:]]+from|rename)\b|(^|;)[[:space:]]*truncate\b|alter[[:space:]]+column[^;]*type\b'
-            exit 1
-          fi
-          echo "OK: $f ($(wc -l < "$f") lines, additive)"
+          # Comments and function bodies are ignored; the statements themselves must be additive (R8).
+          supabase/checks/migration_guard.sh "$f"
 
   backup:
     needs: check-input
