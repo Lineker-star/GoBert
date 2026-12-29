@@ -15,7 +15,7 @@ async function localOnly(page: Page, errors: string[]) {
 async function pickTwoLandmarks(page: Page) {
   await page.getByRole("button", { name: "Hôpital Régional" }).first().click();
   await page.getByRole("button", { name: "Mokolo" }).first().click();
-  const places = [await page.getByLabel("Départ").inputValue(), await page.getByLabel("Arrivée").inputValue()].sort();
+  const places = [await page.getByRole("textbox", { name: "Départ", exact: true }).inputValue(), await page.getByRole("textbox", { name: "Arrivée", exact: true }).inputValue()].sort();
   expect(places).toEqual(["Hôpital Régional", "Mokolo"]);
   await expect(page.getByRole("radiogroup")).toBeVisible();
 }
