@@ -24,6 +24,7 @@ const TEXTS: Record<string, [string, string, string]> = {
   provider_changes_requested: ["Votre dossier doit être modifié", "Your application needs changes", "/dashboard"],
   provider_suspended: ["Information sur votre compte", "Information about your account", "/dashboard"],
   booking_accepted: ["Votre rider arrive", "Your rider is on the way", "/trips?tab=rides"],
+  rider_available: ["Un rider est disponible près de vous", "A rider is available near you", ""],
   rental_requested: ["Nouvelle demande de location", "New rental request", "/dashboard"],
   rental_confirmed: ["Location confirmée", "Rental confirmed", "/trips?tab=rentals"],
   rental_declined: ["Demande de location refusée", "Rental request declined", "/trips?tab=rentals"],
