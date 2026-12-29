@@ -27,17 +27,17 @@ jobs:
       BASE_URL: http://localhost:3000
       DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (pinned 2026-12-29)
         with: { version: "${{ env.SUPABASE_CLI_VERSION }}" }
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4 (pinned 2026-12-29)
         with: { version: 12.3.4 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (pinned 2026-12-29)
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
-      - uses: grafana/setup-k6-action@v1
+      - uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1 (pinned 2026-12-29)
       - name: Machine size (it also runs the database and k6)
         run: echo "CPU $(nproc) cores, RAM $(free -h | awk '/Mem:/{print $2}')"
       - run: supabase start -x studio,imgproxy,logflare,vector,edge-runtime,supavisor,mailpit,postgres-meta,realtime
@@ -62,7 +62,7 @@ jobs:
       - name: k6 ${{ inputs.scenario }}
         run: k6 run --summary-export k6-summary.json "tests/load/${{ inputs.scenario }}.js"
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
         with:
           name: k6-${{ inputs.scenario }}
           path: k6-summary.json

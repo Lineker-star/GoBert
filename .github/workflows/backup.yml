@@ -32,8 +32,8 @@ jobs:
         run: |
           [ -n "$SUPABASE_DB_URL" ] || { echo "::error::Add the SUPABASE_DB_URL secret (Session pooler string). See docs/BACKUP.md"; exit 1; }
           [ "${#BACKUP_PASSPHRASE}" -ge 24 ] || { echo "::error::Add a BACKUP_PASSPHRASE secret of at least 24 characters. See docs/BACKUP.md"; exit 1; }
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (pinned 2026-12-29)
         with: { version: "${{ env.SUPABASE_CLI_VERSION }}" }
 
       - name: Dump roles, schema and data
@@ -102,7 +102,7 @@ jobs:
           mkdir -p out && mv "$name" out/
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
         with:
           name: gobert-db-backup
           path: ${{ runner.temp }}/out/

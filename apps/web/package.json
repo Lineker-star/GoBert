@@ -16,10 +16,10 @@
         "@tailwindcss/postcss": "^4.3.5",
         "lucide-react": "^1.77.0",
         "maplibre-gl": "^6.19.0",
-        "next": "15.5.29",
-        "next-intl": "^3.20.0",
-        "react": "19.0.0",
-        "react-dom": "19.0.0",
+        "next": "15.5.31",
+        "next-intl": "^4.17.5",
+        "react": "19.0.9",
+        "react-dom": "19.0.9",
         "tailwindcss": "^4.3.5"
     },
     "devDependencies": {
