@@ -25,7 +25,7 @@ for (const locale of ["fr", "en"] as const) {
     await expect(page.getByRole("heading", { name: t.whereTo })).toBeVisible();
     await expect(page.getByRole("button", { name: /Bertoua/ }).first()).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: t.hospital }).first().click();
-    // The fare comes from estimate_trip() in the local database.
+    // The fare is a signed quote from quote_trip() in the local database (no number before it arrives).
     await expect(page.getByRole("button", { name: t.book })).toBeVisible({ timeout: 20_000 });
     expect(errors).toEqual([]);
   });

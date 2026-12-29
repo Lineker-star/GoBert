@@ -1055,5 +1055,24 @@
     "denied": "Les notifications sont bloquées. Autorisez-les pour GoBert dans les réglages du téléphone ou du navigateur.",
     "install": "Sur iPhone, ajoutez d'abord GoBert à l'écran d'accueil, puis ouvrez-le depuis son icône.",
     "failed": "L'opération a échoué. Vérifiez votre connexion et réessayez."
+  },
+  "fare": {
+    "pricing": "Calcul du prix…",
+    "nightBadge": "Tarif de nuit",
+    "nightHint": "Tarif de nuit : s’applique de 22 h à 6 h.",
+    "breakdown": "Détail du prix",
+    "updated": "Le prix a changé : {price}. Vérifiez puis appuyez à nouveau pour réserver.",
+    "expired": "Ce prix n’est plus valable. Un nouveau prix a été calculé : vérifiez-le puis réservez.",
+    "unavailable": "Prix indisponible pour le moment. Vérifiez votre connexion.",
+    "retry": "Réessayer",
+    "items": {
+      "base": "Prise en charge",
+      "distance": "Distance",
+      "time": "Durée",
+      "night": "Majoration de nuit",
+      "rounding": "Arrondi",
+      "minimum": "Complément tarif minimum",
+      "total": "Total"
+    }
   }
 }

@@ -27,6 +27,7 @@ import type {
 import type { City, LatLng } from "./cities";
 import { newMediaPaths } from "./media";
 import { dataUrlToBlob } from "./image-compress";
+import { isQuoteError, type TripQuote } from "./fares";
 
 type RpcError = { message: string; details?: string | null; hint?: string | null; code?: string };
 
@@ -36,6 +37,7 @@ function toApiError(e: RpcError): ApiError {
     return new ApiError(422, { error: "incomplete", missing: (e.details ?? "").split(",").filter(Boolean) });
   }
   if (e.hint === "rate_limited") return new ApiError(429, { error: "rate_limited" });
+  if (isQuoteError(e.hint)) return new ApiError(409, { error: e.hint });
   if (e.hint === "outside_area" || e.hint === "city_required") return new ApiError(422, { error: e.hint });
   if (/authentication required|sign in required|JWT/i.test(msg)) return new ApiError(401, { error: msg });
   if (/blocked|admin|forbidden|permission denied/i.test(msg)) return new ApiError(403, { error: msg });
@@ -275,8 +277,9 @@ export const renewParcelCode = (id: string) => rpc<ExpressParcel>("renew_parcel_
 
 // ---------------------------------------------------------------- dispatch
 
-export const estimateTrip = (p: { lat: number; lng: number }, d: { lat: number; lng: number }, vtype: string, distanceM?: number) =>
-  rpc<{ fare_estimate_xaf: number; distance_m: number; eta_min: number }>("estimate_trip", {
+/** Signed price of a trip (quote_trip), valid 10 minutes. Nothing is stored. */
+export const quoteTrip = (p: { lat: number; lng: number }, d: { lat: number; lng: number }, vtype: string, distanceM?: number) =>
+  rpc<TripQuote>("quote_trip", {
     p_plat: p.lat,
     p_plng: p.lng,
     p_dlat: d.lat,
@@ -285,7 +288,9 @@ export const estimateTrip = (p: { lat: number; lng: number }, d: { lat: number; 
     p_distance_m: distanceM ? Math.round(distanceM) : null,
   });
 
+/** Books at the quoted price: the app sends the quote id, never a price. */
 export const createTrip = (i: {
+  quote_id: string;
   vehicle_type: string;
   pickup: { lat: number; lng: number; label: string };
   dropoff: { lat: number; lng: number; label: string };
@@ -293,19 +298,18 @@ export const createTrip = (i: {
   passenger_name?: string | null;
   passenger_phone?: string | null;
   notes?: string;
-  distance_m?: number;
   rider_id?: string | null;
 }) =>
-  rpc<CustomerBooking>("create_trip", {
-    p_rider: i.rider_id ?? null,
+  rpc<CustomerBooking>("create_trip_quoted", {
+    p_quote: i.quote_id,
     p_vtype: i.vehicle_type,
+    p_rider: i.rider_id ?? null,
     p_pickup: i.pickup,
     p_dropoff: i.dropoff,
     p_payment: i.payment_method,
     p_passenger_name: i.passenger_name ?? null,
     p_passenger_phone: i.passenger_phone ?? null,
     p_notes: i.notes ?? null,
-    p_distance_m: i.distance_m ? Math.round(i.distance_m) : null,
   });
 export const getTrip = (id: string) => rpc<CustomerBooking | null>("get_trip", { p_id: id });
 export const acceptTrip = (id: string) => rpc<boolean>("accept_trip", { p_id: id });

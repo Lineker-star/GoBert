@@ -73,7 +73,7 @@ const browser = await chromium.launch();
   const priceBtn = page.getByRole("button", { name: /^Réserver Moto · .*\d/ }).first();
   await priceBtn.waitFor({ timeout: 6000 }).catch(() => undefined);
   const price = await priceBtn.textContent().catch(() => "");
-  check("fare from estimate_trip()", /\d/.test(price ?? ""), (price ?? "").trim());
+  check("fare from quote_trip()", /\d/.test(price ?? ""), (price ?? "").trim());
   await shot(page, "01-live-quote");
   if (process.env.READ_ONLY) {
     check("guest booking skipped (READ_ONLY)", true);
@@ -86,7 +86,7 @@ const browser = await chromium.launch();
   } catch {
     // fall through
   }
-  check("guest booking created without an account (anonymous auth + create_trip)", booked, page.url().replace(BASE, ""));
+  check("guest booking created without an account (anonymous auth + create_trip_quoted)", booked, page.url().replace(BASE, ""));
   await page.waitForTimeout(4000);
   await shot(page, "02-live-searching");
   const searching = await page.locator("text=Recherche d'un rider").count();
