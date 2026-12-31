@@ -249,6 +249,12 @@ select ok(get_public_provider('00000000-0000-4000-a000-000000004106') is null an
 set local role authenticated;
 select set_config('request.jwt.claims', (select claims::text from who where name = 'customer_b'), true);
 select ok(get_trip('00000000-0000-4000-a000-000000004201') is null, 'customer B cannot read customer A''s trip');
+select ok(get_trip('00000000-0000-4000-a000-000000004202') is not null, 'control: customer B reads their own trip');
+select set_config('request.jwt.claims', (select claims::text from who where name = 'guest'), true);
+select ok(get_trip('00000000-0000-4000-a000-000000004201') is null, 'a guest cannot read someone else''s trip (finding P4-1)');
+select set_config('request.jwt.claims', (select claims::text from who where name = 'rider_offline'), true);
+select ok(get_trip('00000000-0000-4000-a000-000000004201') is null, 'another rider cannot read a trip assigned to someone else');
+select set_config('request.jwt.claims', (select claims::text from who where name = 'customer_b'), true);
 select ok(get_parcel('00000000-0000-4000-a000-000000004301') is null, 'customer B cannot read customer A''s parcel');
 select ok(get_rental_request('00000000-0000-4000-a000-000000004501') is null, 'customer B cannot read customer A''s rental');
 select is_empty($$ select 1 from profiles where user_id <> auth.uid() $$, 'customer B sees no other profile, so no other phone number');

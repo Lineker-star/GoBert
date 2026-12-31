@@ -19,6 +19,9 @@
 --     matches them. The passenger gets the plate in get_trip() once a rider has accepted. Rental
 --     vehicle plates are shown to the owner and admins only; the rental_vehicles table itself is
 --     readable by its owner and admins only (the apps read it through list_rentals()).
+--     get_trip() also fixes an access hole found by the Phase 4 matrix test (finding P4-1): its
+--     permission test was NULL for any caller without a provider row, which let any signed-in user
+--     (guests included) read any trip, phone of the accepted rider included, by its id.
 --  7. Real constraints: no negative money, distance or counters; valid coordinates; ratings 0-5.
 --     Checked on production before writing (0 violating rows on 31 Dec 2026).
 --  8. Valid status transitions enforced by a trigger on bookings, parcels and rental_requests,
@@ -191,7 +194,9 @@ begin
   perform expire_stale_trips();
   select * into b from bookings where id = p_id;
   if not found then return null; end if;
-  if not (b.passenger_user = auth.uid() or b.provider_id = my_provider_id() or is_admin()) then return null; end if;
+  -- coalesce: for a caller who is not a provider, my_provider_id() is null, the test was null, and
+  -- "if not null" does not return, so before this fix any signed-in user could read any trip by id.
+  if not coalesce(b.passenger_user = auth.uid() or b.provider_id = my_provider_id() or is_admin(), false) then return null; end if;
   select * into p from providers where id = b.provider_id;
   revealed := b.status in ('accepted', 'arriving', 'in_progress', 'completed');
   active := b.status in ('accepted', 'arriving', 'in_progress');
