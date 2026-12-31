@@ -1,5 +1,6 @@
-// Test Lab: the Content-Security-Policy (Phase 3). The lab runs with CSP_MODE=enforce, so a
-// script, style, image or connection the policy forgot would be blocked here first.
+// Test Lab: the Content-Security-Policy (Phase 3). The lab runs with the default mode (enforced, no
+// CSP_MODE set), so these tests also prove the default enforces, and a script, style, image or
+// connection the policy forgot would be blocked here first.
 import { expect, test, type Page } from "@playwright/test";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");

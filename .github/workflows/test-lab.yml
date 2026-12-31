@@ -129,8 +129,6 @@ jobs:
     env:
       BASE_URL: http://localhost:3000
       DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-      # The lab always enforces the Content-Security-Policy, whatever production's rollout mode.
-      CSP_MODE: enforce
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (pinned 2026-12-29)

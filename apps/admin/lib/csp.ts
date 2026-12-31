@@ -1,7 +1,7 @@
 // Content-Security-Policy for the admin console, with a fresh nonce on every page request
 // (Phase 3; same approach as the web app's lib/csp.ts). Scripts run only with the nonce or when
 // loaded by a script that has it ('strict-dynamic': Next.js chunks, Cloudflare Turnstile).
-// CSP_MODE=enforce blocks; otherwise report-only (Phase 3 rollout default). Reports go to the public site's
+// Enforced by default; CSP_MODE=report-only only reports (emergency fallback). Reports go to the public site's
 // endpoint, which logs only the origin of admin pages, never their (secret) path.
 
 const host = (url: string | undefined) => {
@@ -13,8 +13,7 @@ const host = (url: string | undefined) => {
 };
 
 export function cspHeaderName() {
-  // Report-only until production reports are clean (Phase 3 rollout); the Test Lab always enforces.
-  return process.env.CSP_MODE === "enforce" ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only";
+  return process.env.CSP_MODE === "report-only" ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy";
 }
 
 export function newNonce(): string {
