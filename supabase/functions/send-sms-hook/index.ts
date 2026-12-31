@@ -23,7 +23,11 @@ import { codeHmac, digitsOnly, newCode, rpc, sealOtp } from "../_shared/sms-code
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const fail = (status: number, message: string) => json({ error: { http_code: status, message } }, status);
+// Supabase Auth passes a hook's own message to the person only when the hook answers HTTP 200
+// with an "error" object; any other status becomes a generic 500. Requests that are not from
+// Supabase Auth (bad signature, wrong method) get a real error status.
+const fail = (status: number, message: string) => json({ error: { http_code: status, message } }, 200);
+const reject = (status: number, message: string) => json({ error: { http_code: status, message } }, status);
 
 // What Supabase Auth shows the person for each refusal (the web app maps "rate"/"too many").
 const REFUSALS: Record<string, [number, string]> = {
@@ -94,7 +98,7 @@ const orange: Sender = async (to, text) => {
 const orangeOn = () => Deno.env.get("ORANGE_SMS_ENABLED") === "true";
 
 Deno.serve(async (req) => {
-  if (req.method !== "POST") return fail(405, "method not allowed");
+  if (req.method !== "POST") return reject(405, "method not allowed");
   const hookSecret = Deno.env.get("SEND_SMS_HOOK_SECRET");
   if (!hookSecret) return fail(500, "SMS gateway is not configured");
 
@@ -104,7 +108,7 @@ Deno.serve(async (req) => {
     const wh = new Webhook(hookSecret.replace(/^v1,whsec_/, ""));
     data = wh.verify(payload, Object.fromEntries(req.headers)) as typeof data;
   } catch {
-    return fail(401, "invalid signature");
+    return reject(401, "invalid signature");
   }
 
   const phone = digitsOnly(data.user?.phone);

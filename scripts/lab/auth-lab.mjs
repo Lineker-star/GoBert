@@ -131,6 +131,34 @@ try {
     const again = await fn("phone-verify", { phone: P2, code: c2 });
     check(again.status === 400, "a code signs in only once", String(again.status));
 
+    // ---------------------------------------------------------- sessions (item 6)
+    const refresh = (rt) => auth("token?grant_type=refresh_token", { refresh_token: rt });
+    const signIn = async (phone, n) => {
+      await sendOtp(phone);
+      const c = codeOf(await waitText(phone, n));
+      const r = c ? await fn("phone-verify", { phone, code: c }) : null;
+      return r?.ok ? await r.json() : null;
+    };
+    // Rotation, on its own number (reusing a token may end that whole session).
+    const R = await signIn("+237690009110", 1);
+    const R1 = R ? await refresh(R.refresh_token).then((x) => (x.ok ? x.json() : null)) : null;
+    check(!!R1?.refresh_token && R1.refresh_token !== R?.refresh_token, "refreshing gives a new refresh token (rotation)");
+    await sleep(11_000); // past the 10 s reuse window
+    const reuse = R ? await refresh(R.refresh_token) : null;
+    check(!!reuse && !reuse.ok, "the old refresh token cannot be used again", String(reuse?.status));
+    // Sign out everywhere: two devices on P2, the second signs out (the website's default scope is global).
+    await sleep(Math.max(0, 61_000 - 11_000)); // one SMS per number per minute
+    const B = await signIn(P2, 2);
+    check(!!B?.access_token && !!session?.refresh_token, "a second device signs in");
+    if (B?.access_token && session?.refresh_token) {
+      const out = await fetch(`${API}/auth/v1/logout?scope=global`, { method: "POST", headers: { apikey: ANON, Authorization: `Bearer ${B.access_token}` } });
+      check(out.status === 204, "signing out on one device", String(out.status));
+      const first = await refresh(session.refresh_token);
+      check(!first.ok, "ends the session on the other device", String(first.status));
+      const own = await refresh(B.refresh_token);
+      check(!own.ok, "and on this one", String(own.status));
+    }
+
     // ---------------------------------------------------------- countries
     const before = texts.length;
     const fr = await sendOtp("+33612345678");
@@ -146,7 +174,8 @@ try {
     const h1 = await fn("send-sms-hook", hookBody, signedHook("lab-replay-1", hookBody));
     check(h1.ok && (await waitText("+237690009103", 1, 5000)) !== null, "a signed hook call is accepted and texted", String(h1.status));
     const h2 = await fn("send-sms-hook", hookBody, signedHook("lab-replay-1", hookBody));
-    check(h2.status === 409, "replaying the same hook call is refused", String(h2.status));
+    const h2Body = await h2.json().catch(() => ({}));
+    check(h2Body?.error?.http_code === 409, "replaying the same hook call is refused", `${h2.status} ${JSON.stringify(h2Body)}`);
     const old = await fn("send-sms-hook", hookBody, signedHook("lab-old-1", hookBody, Math.floor(Date.now() / 1000) - 600));
     check(old.status === 401, "a 10-minute-old hook call is refused", String(old.status));
     const forged = JSON.stringify({ user: { phone: "237690009104" }, sms: { otp: "1234567890" } });
