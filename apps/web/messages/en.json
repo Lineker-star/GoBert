@@ -53,7 +53,8 @@
       "parcel_code_locked": "Too many wrong codes for {receiver}'s parcel. Create a new code.",
       "media_approved": "Your new photos are approved and visible to customers.",
       "media_rejected": "Your new photos were not accepted. Reason: {reason}",
-      "rider_available": "A rider is now online near you. You can book now."
+      "rider_available": "A rider is now online near you. You can book now.",
+      "provider_reverify": "{name}'s account is on hold after {days} days without use: check their ID again before approving it."
     }
   },
   "roles": {
