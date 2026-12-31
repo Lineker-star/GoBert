@@ -24,7 +24,7 @@ const PREFIXES = [
   { code: "+33", label: "🇫🇷 +33" },
 ] as const;
 
-const RESEND_SECONDS = 30;
+const RESEND_SECONDS = 60; // Supabase Auth refuses a new SMS within 60 s (sms max_frequency)
 const ROLES: { role: UserRole; icon: React.ElementType; tone: string }[] = [
   { role: "customer", icon: UserRound, tone: "bg-green/10 text-green group-hover:bg-green group-hover:text-white" },
   { role: "rider", icon: Bike, tone: "bg-orange/15 text-[#B25E0B] group-hover:bg-orange group-hover:text-white" },

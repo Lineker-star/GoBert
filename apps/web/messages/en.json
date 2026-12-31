@@ -54,6 +54,7 @@
       "media_approved": "Your new photos are approved and visible to customers.",
       "media_rejected": "Your new photos were not accepted. Reason: {reason}",
       "rider_available": "A rider is now online near you. You can book now.",
+      "sms_budget": "Alert: the daily limit of {limit} sign-in texts is reached. Sending resumes at midnight.",
       "provider_reverify": "{name}'s account is on hold after {days} days without use: check their ID again before approving it."
     }
   },
@@ -370,7 +371,9 @@
       "blocked": "This account is blocked. Contact GoBert support.",
       "method_disabled": "This sign-in method is not available yet. Try another one.",
       "captcha_failed": "The anti-bot check failed. Reload the page and try again.",
-      "city_required": "Choose your main town."
+      "city_required": "Choose your main town.",
+      "too_many_attempts": "Too many wrong codes. Ask for a new code.",
+      "country_not_served": "GoBert does not text this country yet."
     },
     "methodLabel": "Sign-in method",
     "methods": {

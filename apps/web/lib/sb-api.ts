@@ -112,6 +112,36 @@ export async function getPublicProvider(id: string): Promise<PublicProvider> {
 export const revealProviderContact = (id: string) =>
   rpc<{ phone: string | null; whatsapp: string | null } | null>("reveal_provider_contact", { p_id: id });
 
+/**
+ * Phase 5: the SMS code goes to the phone-verify function (5 tries per code), which opens the
+ * Supabase session only on a match. "fallback" = no GoBert code is waiting for this number
+ * (a code texted before the switch): the caller then asks Supabase Auth directly.
+ */
+export async function verifyPhoneCode(
+  phone: string,
+  code: string,
+): Promise<{ session: import("@supabase/supabase-js").Session | null; error: "fallback" | "invalid_otp" | "too_many_attempts" | "rate_limited" | "network" | null }> {
+  const { data, error } = await supabase.functions.invoke("phone-verify", { body: { phone, code } });
+  if (error) {
+    const status = (error as { context?: Response }).context?.status;
+    let reason: string | undefined;
+    try {
+      reason = ((await (error as { context?: Response }).context?.json()) as { error?: string } | undefined)?.error;
+    } catch {
+      reason = undefined;
+    }
+    if (status === 404) return { session: null, error: "fallback" };
+    if (reason === "too_many_attempts" || reason === "rate_limited") return { session: null, error: reason };
+    if (reason === "invalid_otp") return { session: null, error: "fallback" };
+    return { session: null, error: "network" };
+  }
+  const s = data as { access_token?: string; refresh_token?: string };
+  if (!s?.access_token || !s.refresh_token) return { session: null, error: "invalid_otp" };
+  const { data: set, error: setError } = await supabase.auth.setSession({ access_token: s.access_token, refresh_token: s.refresh_token });
+  if (setError || !set.session) return { session: null, error: "invalid_otp" };
+  return { session: set.session, error: null };
+}
+
 export const listCities = () => rpc<City[]>("list_cities");
 
 export const searchProviders = (s: ProviderSearch) =>
