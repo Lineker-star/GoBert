@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { BadgeCheck, Clock, Images, Lock, MapPin, MessageCircle, Phone } from "lucide-react";
+import { BadgeCheck, Clock, Images, Lock, MapPin } from "lucide-react";
 import { Avatar, Badge, Button, Card, cx } from "@/components/ui/primitives";
 import { ServiceIcon, VEHICLE_ICON } from "@/components/ui/brand";
 import { MediaImage, Rating } from "@/components/ui/photos";
 import { useAuth } from "@/lib/auth";
-import { formatKm, formatXAF, whatsappLink } from "@/lib/format";
+import { formatKm, formatXAF } from "@/lib/format";
+import { ContactButtons, canContact } from "@/components/providers/ContactButtons";
 import { RIDER_VEHICLES } from "@/lib/domain";
 import type { PublicProvider } from "@/lib/mock-store";
 
@@ -118,16 +119,7 @@ export default function ProviderCard({ p }: { p: PublicProvider }) {
                   {t("directory.details")}
                 </Button>
               )}
-              {p.phone && (
-                <Button href={`tel:${p.phone}`} size="sm" variant="outline" aria-label={t("common.call")}>
-                  <Phone className="h-4 w-4" />
-                </Button>
-              )}
-              {p.whatsapp && (
-                <Button href={whatsappLink(p.whatsapp, t("directory.whatsappText"))} size="sm" variant="outline" aria-label="WhatsApp">
-                  <MessageCircle className="h-4 w-4" />
-                </Button>
-              )}
+              <ContactButtons provider={p} />
             </>
           ) : (
             <Button href={`/${locale}/auth?next=${encodeURIComponent(profileHref)}`} size="sm" variant="outline">
@@ -135,7 +127,7 @@ export default function ProviderCard({ p }: { p: PublicProvider }) {
             </Button>
           )}
         </div>
-        {registered && !p.phone && <p className="mt-2 text-[11px] text-charcoal/50">{t("directory.appOnly")}</p>}
+        {registered && !canContact(p) && <p className="mt-2 text-[11px] text-charcoal/50">{t("directory.appOnly")}</p>}
       </div>
     </Card>
   );

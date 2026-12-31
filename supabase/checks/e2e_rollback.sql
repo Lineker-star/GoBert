@@ -213,7 +213,8 @@ begin
   n := n + 1; if redeem_guest_transfer(code) < 1 then fails := fails + 1; out := out || ' FAIL:guest-transfer'; end if;
   n := n + 1; if not rate_trip(trip, 5, 'Très bien, appelez 699 12 34 56 ou http://x.cm') then fails := fails + 1; out := out || ' FAIL:rate'; end if;
   n := n + 1; if exists (select 1 from jsonb_array_elements(list_public_providers()) e where (e ->> 'id')::uuid = rp and (e ->> 'rating_count')::int <> 1) then fails := fails + 1; out := out || ' FAIL:rating-count'; end if;
-  n := n + 1; if (provider_offers(rp) -> 'provider' ->> 'phone') is null then fails := fails + 1; out := out || ' FAIL:registered-sees-phone'; end if;
+  n := n + 1; if (provider_offers(rp) -> 'provider' ->> 'phone') is not null then fails := fails + 1; out := out || ' FAIL:phone-in-listing'; end if;
+  n := n + 1; if (reveal_provider_contact(rp) ->> 'phone') is null then fails := fails + 1; out := out || ' FAIL:registered-reveals-phone'; end if;
 
   j := provider_reviews(rp);
   n := n + 1; if not coalesce(((j ->> 'total')::int = 1 and j -> 'breakdown' ->> '5' = '1' and j -> 'items' -> 0 ->> 'author' = 'E2E C.'), false) then fails := fails + 1; out := out || ' FAIL:public-review'; end if;

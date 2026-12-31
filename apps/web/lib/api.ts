@@ -97,6 +97,13 @@ export const getPublicProviders = (opts: { online?: boolean; service?: ServiceKe
 
 export const getPublicProvider = (id: string) => (USE_MOCKS ? request<PublicProvider>(`/api/mock/providers/${id}`) : sb.getPublicProvider(id));
 
+/** A provider's phone / WhatsApp, released one at a time (demo mode: read from the demo profile). */
+export const revealProviderContact = async (id: string): Promise<{ phone: string | null; whatsapp: string | null } | null> => {
+  if (!USE_MOCKS) return sb.revealProviderContact(id);
+  const p = await getPublicProvider(id);
+  return { phone: p.phone, whatsapp: p.whatsapp };
+};
+
 export const listCities = () => (USE_MOCKS ? request<City[]>("/api/mock/cities") : sb.listCities());
 
 /** One page of verified providers, filtered and sorted on the server. */

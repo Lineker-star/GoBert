@@ -105,6 +105,10 @@ export async function getPublicProvider(id: string): Promise<PublicProvider> {
   return p;
 }
 
+/** One provider's numbers, on request (registered users only, rate-limited and logged in the database). */
+export const revealProviderContact = (id: string) =>
+  rpc<{ phone: string | null; whatsapp: string | null } | null>("reveal_provider_contact", { p_id: id });
+
 export const listCities = () => rpc<City[]>("list_cities");
 
 export const searchProviders = (s: ProviderSearch) =>
