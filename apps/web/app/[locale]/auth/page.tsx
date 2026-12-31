@@ -9,6 +9,7 @@ import { useAuth, MIN_PASSWORD } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import type { UserRole } from "@/lib/mock-store";
 import { isValidCameroonMobile, normalizePhone } from "@/lib/format";
+import { safeNext } from "@/lib/safe-next";
 import { CitySelect } from "@/components/city/CityPicker";
 import { Alert, Button, Field, Input, Select, cx } from "@/components/ui/primitives";
 import { LanguageSwitcher, Logo } from "@/components/ui/brand";
@@ -75,8 +76,7 @@ export default function AuthPage() {
     if (q.get("step") === "profile") setStep("profile");
     // Arrived from a password-reset email: Supabase puts type=recovery in the URL hash.
     if (q.get("reset") === "1" || window.location.hash.includes("type=recovery")) setStep("reset");
-    const n = q.get("next");
-    if (n && n.startsWith("/")) setNext(n);
+    setNext(safeNext(q.get("next")));
     setReady(true);
   }, []);
 
