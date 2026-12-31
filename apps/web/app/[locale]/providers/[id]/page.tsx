@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { BadgeCheck, Clock, Lock, MapPin, MessageCircle, Phone } from "lucide-react";
+import { BadgeCheck, Clock, Lock, MapPin } from "lucide-react";
 import AppShell from "@/components/ui/AppShell";
 import { Avatar, Badge, Button, Card, EmptyState, PageLoader, SectionTitle } from "@/components/ui/primitives";
 import { ServiceIcon, VEHICLE_ICON } from "@/components/ui/brand";
@@ -12,7 +12,8 @@ import { providerAction } from "@/components/providers/ProviderCard";
 import { useAuth } from "@/lib/auth";
 import { getProviderOffers, getPublicProvider, type ProviderOffers } from "@/lib/api";
 import type { PublicProvider } from "@/lib/mock-store";
-import { formatXAF, whatsappLink } from "@/lib/format";
+import { formatXAF } from "@/lib/format";
+import { ContactButtons, canContact } from "@/components/providers/ContactButtons";
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
@@ -130,21 +131,13 @@ export default function ProviderPage() {
           <PageLoader />
         ) : (
           <>
-            {(p.phone || p.whatsapp) && (
+            {canContact(p) ? (
               <div className="grid grid-cols-2 gap-3">
-                {p.phone && (
-                  <Button href={`tel:${p.phone}`} variant="soft" size="lg">
-                    <Phone className="w-5 h-5" /> {t("common.call")}
-                  </Button>
-                )}
-                {p.whatsapp && (
-                  <Button href={whatsappLink(p.whatsapp, t("directory.whatsappText"))} variant="soft" size="lg">
-                    <MessageCircle className="w-5 h-5" /> WhatsApp
-                  </Button>
-                )}
+                <ContactButtons provider={p} size="lg" variant="soft" labels />
               </div>
+            ) : (
+              <p className="text-center text-xs text-charcoal/50">{t("directory.appOnly")}</p>
             )}
-            {!p.phone && <p className="text-center text-xs text-charcoal/50">{t("directory.appOnly")}</p>}
 
             <Card className="p-5">
               <SectionTitle>{t("onboard.steps.services")}</SectionTitle>

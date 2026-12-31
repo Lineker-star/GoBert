@@ -114,6 +114,7 @@ insert into pricing_rules (vehicle_type, base_fare, per_km, per_min, min_fare) v
 insert into storage.buckets (id, name, public) values ('provider-docs', 'provider-docs', false) on conflict do nothing;
 insert into storage.objects (bucket_id, name) values ('provider-docs', '00000000-0000-4000-a000-000000004006/id.jpg');
 insert into sos_alerts (booking_id, user_id) values ('00000000-0000-4000-a000-000000004201', '00000000-0000-4000-a000-000000004001');
+insert into contact_reveals (user_id, provider_id, created_at) values ('00000000-0000-4000-a000-000000004001', '00000000-0000-4000-a000-000000004104', now() - interval '1 day');
 
 -- ------------------------------------------------------------------ the matrix: who may see which rows
 -- :uid = caller's user id, :pid = caller's provider id, :adm = admin with 2FA.
@@ -123,7 +124,7 @@ insert into expect values
   ('guest_transfers', 'false'), ('push_subscriptions', 'false'), ('rate_limits', 'false'), ('rentals', 'false'),
   ('sos_alerts', 'false'), ('ratings', 'false'), ('vehicles', 'false'), ('services', 'false'),
   ('ai_knowledge', 'true'), ('cities', 'true'), ('pricing_rules', 'true'),
-  ('ai_settings', ':adm'), ('audit_log', ':adm'),
+  ('ai_settings', ':adm'), ('audit_log', ':adm'), ('contact_reveals', ':adm'),
   ('booking_offers', 'provider_id = :pid or :adm'),
   ('payout_requests', 'provider_id = :pid or :adm'),
   ('wallet_ledger', 'provider_id = :pid or :adm'),
@@ -170,7 +171,8 @@ begin
                 ':pid', coalesce(quote_literal(w.pid::text) || '::uuid', 'null::uuid')),
                 ':adm', w.adm::text);
       execute format('select coalesce(array_agg(ctid::text order by ctid::text), ''{}'') from public.%I where %s', e.tbl, pred) into exp;
-      select attname into col from pg_attribute where attrelid = format('public.%I', e.tbl)::regclass and attnum > 0 and not attisdropped order by attnum limit 1;
+      select attname into col from pg_attribute where attrelid = format('public.%I', e.tbl)::regclass and attnum > 0 and not attisdropped
+         and attidentity = '' and attgenerated = '' order by attnum limit 1;
 
       -- SELECT as the caller. No table privilege at all also means "sees nothing".
       perform set_config('request.jwt.claims', w.claims::text, true);
@@ -299,6 +301,26 @@ select is_empty($$ select 1 from jsonb_array_elements(search_providers(p_limit =
   'a guest sees no provider phone numbers');
 select throws_ok($$ select register_profile('customer', 'Guest Person') $$, '28000', null, 'a guest cannot create a profile without signing up');
 select throws_ok($$ select rate_transaction('trip', '00000000-0000-4000-a000-000000004203', 5) $$, '28000', null, 'a guest cannot post a review');
+select throws_ok($$ select reveal_provider_contact('00000000-0000-4000-a000-000000004104') $$, '28000', null, 'a guest cannot get a provider''s number');
+
+-- 7. Phone numbers are released one at a time (plan item 6): never in lists, only on request,
+--    rate-limited and logged.
+select ok(not has_function_privilege('anon', 'public.reveal_provider_contact(uuid)', 'execute'), 'visitors cannot ask for a number');
+select set_config('request.jwt.claims', (select claims::text from who where name = 'customer_a'), true);
+select is_empty($$ select 1 from jsonb_array_elements(search_providers(p_limit => 60) -> 'items') i
+                    where i ->> 'phone' is not null or i ->> 'whatsapp' is not null $$,
+  'a registered customer gets no numbers in the directory');
+select is(get_public_provider('00000000-0000-4000-a000-000000004104') ->> 'has_phone', 'true', 'the directory says the rider can be called');
+select is(reveal_provider_contact('00000000-0000-4000-a000-000000004104') ->> 'phone', '+237600004104', 'a registered customer gets one rider''s number on request');
+select ok(reveal_provider_contact('00000000-0000-4000-a000-000000004106') is null, 'no number for a rider who is not approved');
+select throws_ok($$ select count(reveal_provider_contact('00000000-0000-4000-a000-000000004104')) from generate_series(1, 25) $$, 'P0001', 'rate limit reached',
+  'numbers stop after 20 requests an hour');
+select is_empty($$ select 1 from contact_reveals $$, 'a customer cannot read the release log');
+reset role;
+select is((select count(*)::int from contact_reveals where user_id = '00000000-0000-4000-a000-000000004001'
+            and provider_id = '00000000-0000-4000-a000-000000004104' and created_at = now()), 1,
+  'the release is logged');
+set local role authenticated;
 
 -- The passenger of an accepted trip does get the rider's plate.
 select set_config('request.jwt.claims', (select claims::text from who where name = 'customer_a'), true);

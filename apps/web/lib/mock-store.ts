@@ -111,8 +111,12 @@ export type MockProvider = {
 
 /** What customers (and anonymous visitors) may see about a provider. */
 export type PublicProvider = Omit<MockProvider, "phone" | "whatsapp" | "owner_user_id" | "review_note" | "earnings_xaf" | "pending_media"> & {
+  /** Only in the owner's view (and in demo mode). Customers ask for a number with revealProviderContact(). */
   phone: string | null;
   whatsapp: string | null;
+  /** The provider accepts direct calls and has a number (the number itself is released on request). */
+  has_phone?: boolean;
+  has_whatsapp?: boolean;
   /** Distance from the searched position, when known. */
   distance_m?: number | null;
 };
@@ -819,6 +823,8 @@ export function toPublicProvider(p: MockProvider): PublicProvider {
     // Phone numbers are only exposed when the provider opted into direct calls.
     phone: p.accepts_direct_calls ? phone : null,
     whatsapp: p.accepts_direct_calls ? whatsapp : null,
+    has_phone: !!(p.accepts_direct_calls && phone),
+    has_whatsapp: !!(p.accepts_direct_calls && whatsapp),
   };
 }
 
