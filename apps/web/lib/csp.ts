@@ -2,8 +2,8 @@
 // Scripts run only if they carry the nonce, or were loaded by a script that does ('strict-dynamic':
 // Next.js chunks, MapLibre's worker, Cloudflare Turnstile). No 'unsafe-inline' for scripts in
 // browsers that understand nonces; older browsers fall back to the host list.
-// Mode: CSP_MODE=enforce blocks; otherwise Content-Security-Policy-Report-Only (nothing is blocked, the
-// browser only reports). Default: report-only during the Phase 3 rollout.
+// Mode: enforced by default. CSP_MODE=report-only switches to Content-Security-Policy-Report-Only
+// (nothing is blocked, the browser only reports): an emergency fallback via a Vercel env var + redeploy.
 
 const host = (url: string | undefined) => {
   try {
@@ -23,8 +23,7 @@ const origin = (url: string | undefined) => {
 export const CSP_REPORT_PATH = "/api/csp-report";
 
 export function cspMode(): "enforce" | "report-only" {
-  // Report-only until production reports are clean (Phase 3 rollout); the Test Lab always enforces.
-  return process.env.CSP_MODE === "enforce" ? "enforce" : "report-only";
+  return process.env.CSP_MODE === "report-only" ? "report-only" : "enforce";
 }
 
 export function cspHeaderName() {
