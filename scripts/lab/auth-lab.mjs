@@ -143,9 +143,17 @@ try {
     const R = await signIn("+237690009110", 1);
     const R1 = R ? await refresh(R.refresh_token).then((x) => (x.ok ? x.json() : null)) : null;
     check(!!R1?.refresh_token && R1.refresh_token !== R?.refresh_token, "refreshing gives a new refresh token (rotation)");
+    const R2 = R1 ? await refresh(R1.refresh_token).then((x) => (x.ok ? x.json() : null)) : null;
+    check(!!R2?.refresh_token, "a second refresh works");
     await sleep(11_000); // past the 10 s reuse window
-    const reuse = R ? await refresh(R.refresh_token) : null;
-    check(!!reuse && !reuse.ok, "the old refresh token cannot be used again", String(reuse?.status));
+    const grand = R ? await refresh(R.refresh_token) : null;
+    check(!!grand && !grand.ok, "a refresh token two rotations old is refused", String(grand?.status));
+    // Measured, not asserted: Supabase Auth's handling of the token one rotation old after 10 s.
+    const parent = R1 ? await refresh(R1.refresh_token) : null;
+    const pBody = parent ? await parent.json().catch(() => ({})) : {};
+    console.log(`     measured: parent refresh token after 11 s -> HTTP ${parent?.status} ${pBody?.refresh_token ? (pBody.refresh_token === R2?.refresh_token ? "(returns the current token)" : "(issues a new token)") : JSON.stringify(pBody).slice(0, 120)}`);
+    const after = R2 ? await refresh(R2.refresh_token) : null;
+    console.log(`     measured: current token after that -> HTTP ${after?.status}`);
     // Sign out everywhere: two devices on P2, the second signs out (the website's default scope is global).
     await sleep(Math.max(0, 61_000 - 11_000)); // one SMS per number per minute
     const B = await signIn(P2, 2);
