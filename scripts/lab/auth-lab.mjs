@@ -79,18 +79,18 @@ function signedHook(id, body, ts = Math.floor(Date.now() / 1000)) {
 try {
   if (mode === "captcha-fail") {
     // ---------------------------------------------------------- Gate: 0 SMS without a valid Turnstile token
-    const r1 = await sendOtp("+237690009001", null);
-    check(r1.status >= 400, "SMS code without a Turnstile token is refused", String(r1.status));
-    const r2 = await sendOtp("+237690009002", "forged-token");
-    check(r2.status >= 400, "SMS code with a forged Turnstile token is refused", String(r2.status));
-    const r3 = await auth("signup", { phone: "+237690009003", password: "abcd1234" });
-    check(r3.status >= 400, "phone sign-up without a token is refused", String(r3.status));
-    const r4 = await auth("signup", { phone: "+237690009004", password: "abcd1234", gotrue_meta_security: { captcha_token: "forged" } });
-    check(r4.status >= 400, "phone sign-up with a forged token is refused", String(r4.status));
-    const r5 = await auth("signup", {});
-    check(r5.status >= 400, "guest sign-in without a token is refused", String(r5.status));
-    const r6 = await auth("token?grant_type=password", { phone: "+237690009001", password: "abcd1234" });
-    check(r6.status >= 400, "password sign-in without a token is refused", String(r6.status));
+    // Each refusal must be the Turnstile one, not some other error.
+    const byCaptcha = async (res, name) => {
+      const body = await res.text();
+      check(res.status >= 400 && /captcha/i.test(body), name, `${res.status} ${body.slice(0, 120)}`);
+    };
+    await byCaptcha(await sendOtp("+237690009001", null), "SMS code without a Turnstile token is refused by Turnstile");
+    await byCaptcha(await sendOtp("+237690009002", "forged-token"), "SMS code with a forged Turnstile token is refused by Turnstile");
+    await byCaptcha(await auth("signup", { phone: "+237690009003", password: "abcd1234" }), "phone sign-up without a token is refused by Turnstile");
+    await byCaptcha(await auth("signup", { phone: "+237690009004", password: "abcd1234", gotrue_meta_security: { captcha_token: "forged" } }),
+      "phone sign-up with a forged token is refused by Turnstile");
+    await byCaptcha(await auth("signup", {}), "guest sign-in without a token is refused by Turnstile");
+    await byCaptcha(await auth("token?grant_type=password", { phone: "+237690009001", password: "abcd1234" }), "password sign-in without a token is refused by Turnstile");
     await sleep(3000);
     check(texts.length === 0, "no text left the gateway", `${texts.length} sent`);
   } else if (mode === "flows") {
@@ -101,6 +101,7 @@ try {
     const t1 = await waitText(P1, 1);
     const c1 = codeOf(t1);
     check(!!c1, "the text carries a 6-digit code");
+    if (!c1) throw new Error("no code arrived: the checks below would prove nothing");
     const direct = await auth("verify", { type: "sms", phone: P1, token: c1 });
     check(!direct.ok, "the texted code does not work directly with Supabase Auth", String(direct.status));
 
@@ -119,6 +120,7 @@ try {
     const P2 = "+237690009102";
     await sendOtp(P2);
     const c2 = codeOf(await waitText(P2, 1));
+    if (!c2) throw new Error("no code arrived for the second number");
     const ok = await fn("phone-verify", { phone: P2, code: c2 });
     const session = ok.ok ? await ok.json() : null;
     check(!!session?.access_token && !!session?.refresh_token, "the right code returns a session", String(ok.status));
@@ -132,7 +134,8 @@ try {
     // ---------------------------------------------------------- countries
     const before = texts.length;
     const fr = await sendOtp("+33612345678");
-    check(!fr.ok, "a French number gets no code", String(fr.status));
+    const frBody = await fr.text();
+    check(!fr.ok && /country/i.test(frBody), "a French number gets no code (refused by the hook)", `${fr.status} ${frBody.slice(0, 120)}`);
     await sleep(1500);
     check(texts.length === before, "and nothing was texted");
 
@@ -141,7 +144,7 @@ try {
     const unsigned = await fn("send-sms-hook", hookBody);
     check(unsigned.status === 401, "an unsigned hook call is refused", String(unsigned.status));
     const h1 = await fn("send-sms-hook", hookBody, signedHook("lab-replay-1", hookBody));
-    check(h1.ok, "a signed hook call is accepted", String(h1.status));
+    check(h1.ok && (await waitText("+237690009103", 1, 5000)) !== null, "a signed hook call is accepted and texted", String(h1.status));
     const h2 = await fn("send-sms-hook", hookBody, signedHook("lab-replay-1", hookBody));
     check(h2.status === 409, "replaying the same hook call is refused", String(h2.status));
     const old = await fn("send-sms-hook", hookBody, signedHook("lab-old-1", hookBody, Math.floor(Date.now() / 1000) - 600));
@@ -177,7 +180,7 @@ try {
     gatewayUp = false;
     const down = await sendOtp("+237690009107");
     const downBody = await down.text();
-    check(!down.ok, "when the gateway is down the person is told (no silent success)", `${down.status} ${downBody}`);
+    check(!down.ok && /sms/i.test(downBody) && !/provider_disabled/.test(downBody), "when the gateway is down the person is told (no silent success)", `${down.status} ${downBody}`);
     console.log(`     measured: gateway down -> HTTP ${down.status} ${downBody.slice(0, 160)}`);
     gatewayUp = true;
 
@@ -190,6 +193,8 @@ try {
   } else {
     throw new Error("mode must be captcha-fail or flows");
   }
+} catch (e) {
+  check(false, "the run reached its end", e instanceof Error ? e.message : String(e));
 } finally {
   server.close();
 }

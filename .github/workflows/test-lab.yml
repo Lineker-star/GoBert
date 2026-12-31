@@ -142,6 +142,9 @@ jobs:
           echo "::add-mask::$secret"
           echo "SEND_SMS_HOOK_SECRET=$secret" >> "$GITHUB_ENV"
           printf 'SEND_SMS_HOOK_SECRET=%s\nSMSGATE_USERNAME=lab\nSMSGATE_PASSWORD=lab\nSMSGATE_URL=http://host.docker.internal:9999/3rdparty/v1/message\n' "$secret" > "$RUNNER_TEMP/lab-fn.env"
+          # Like production: Supabase only enables phone sign-in when an SMS provider is on; the hook does the sending.
+          sed -i -E '/^\[auth\.sms\.twilio\]/,/^\[/ { s/^enabled = false/enabled = true/; s/^account_sid = ""/account_sid = "lab"/; s/^message_service_sid = ""/message_service_sid = "lab"/ }' supabase/config.toml
+          echo "SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN=lab" >> "$GITHUB_ENV"
           cat >> supabase/config.toml <<'EOF'
 
           [auth.captcha]
