@@ -114,7 +114,7 @@ insert into pricing_rules (vehicle_type, base_fare, per_km, per_min, min_fare) v
 insert into storage.buckets (id, name, public) values ('provider-docs', 'provider-docs', false) on conflict do nothing;
 insert into storage.objects (bucket_id, name) values ('provider-docs', '00000000-0000-4000-a000-000000004006/id.jpg');
 insert into sos_alerts (booking_id, user_id) values ('00000000-0000-4000-a000-000000004201', '00000000-0000-4000-a000-000000004001');
-insert into contact_reveals (user_id, provider_id) values ('00000000-0000-4000-a000-000000004001', '00000000-0000-4000-a000-000000004104');
+insert into contact_reveals (user_id, provider_id, created_at) values ('00000000-0000-4000-a000-000000004001', '00000000-0000-4000-a000-000000004104', now() - interval '1 day');
 
 -- ------------------------------------------------------------------ the matrix: who may see which rows
 -- :uid = caller's user id, :pid = caller's provider id, :adm = admin with 2FA.
@@ -171,7 +171,8 @@ begin
                 ':pid', coalesce(quote_literal(w.pid::text) || '::uuid', 'null::uuid')),
                 ':adm', w.adm::text);
       execute format('select coalesce(array_agg(ctid::text order by ctid::text), ''{}'') from public.%I where %s', e.tbl, pred) into exp;
-      select attname into col from pg_attribute where attrelid = format('public.%I', e.tbl)::regclass and attnum > 0 and not attisdropped order by attnum limit 1;
+      select attname into col from pg_attribute where attrelid = format('public.%I', e.tbl)::regclass and attnum > 0 and not attisdropped
+         and attidentity = '' and attgenerated = '' order by attnum limit 1;
 
       -- SELECT as the caller. No table privilege at all also means "sees nothing".
       perform set_config('request.jwt.claims', w.claims::text, true);
