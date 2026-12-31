@@ -53,7 +53,8 @@
       "parcel_code_locked": "Trop de codes incorrects pour le colis de {receiver}. Créez un nouveau code.",
       "media_approved": "Vos nouvelles photos sont validées et visibles par les clients.",
       "media_rejected": "Vos nouvelles photos n'ont pas été acceptées. Motif : {reason}",
-      "rider_available": "Un rider est maintenant en ligne près de vous. Vous pouvez réserver."
+      "rider_available": "Un rider est maintenant en ligne près de vous. Vous pouvez réserver.",
+      "sms_budget": "Alerte : la limite de {limit} SMS de connexion par jour est atteinte. Les envois reprennent à minuit."
     }
   },
   "roles": {
@@ -369,7 +370,9 @@
       "blocked": "Ce compte est bloqué. Contactez le support GoBert.",
       "method_disabled": "Cette méthode de connexion n'est pas encore disponible. Essayez-en une autre.",
       "captcha_failed": "La vérification anti-robot a échoué. Rechargez la page et réessayez.",
-      "city_required": "Choisissez votre ville principale."
+      "city_required": "Choisissez votre ville principale.",
+      "too_many_attempts": "Trop de codes incorrects. Demandez un nouveau code.",
+      "country_not_served": "GoBert n'envoie pas encore de SMS vers ce pays."
     },
     "methodLabel": "Méthode de connexion",
     "methods": {

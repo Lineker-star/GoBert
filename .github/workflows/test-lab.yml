@@ -123,6 +123,48 @@ jobs:
           path: lab-out/
           retention-days: 7
 
+  # Phase 5: SMS sign-in end to end on this machine: real Supabase Auth with Turnstile on, the
+  # send-sms-hook and phone-verify functions, and a fake SMS gateway (scripts/lab/auth-lab.mjs).
+  # The only outside call is Supabase Auth checking Cloudflare's published Turnstile TEST keys.
+  auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (pinned 2026-12-29)
+        with: { version: "${{ env.SUPABASE_CLI_VERSION }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (pinned 2026-12-29)
+        with: { node-version: 22 }
+      - name: Lab-only Auth settings (Turnstile on, Send SMS hook to the local function)
+        run: |
+          secret="v1,whsec_$(openssl rand -base64 32)"
+          # nosemgrep: unsafe-add-mask-workflow-command -- a throwaway secret made on this machine, not user input
+          echo "::add-mask::$secret"
+          echo "SEND_SMS_HOOK_SECRET=$secret" >> "$GITHUB_ENV"
+          printf 'SEND_SMS_HOOK_SECRET=%s\nSMSGATE_USERNAME=lab\nSMSGATE_PASSWORD=lab\nSMSGATE_URL=http://host.docker.internal:9999/3rdparty/v1/message\n' "$secret" > "$RUNNER_TEMP/lab-fn.env"
+          cat >> supabase/config.toml <<'EOF'
+
+          [auth.captcha]
+          enabled = true
+          provider = "turnstile"
+          secret = "env(LAB_TURNSTILE_SECRET)"
+
+          [auth.hook.send_sms]
+          enabled = true
+          uri = "http://host.docker.internal:54321/functions/v1/send-sms-hook"
+          secrets = "env(SEND_SMS_HOOK_SECRET)"
+          EOF
+      - name: Turnstile test key that always FAILS -> no text may leave
+        env:
+          LAB_TURNSTILE_SECRET: 2x0000000000000000000000000000000AA
+        run: scripts/lab/auth-lab.sh captcha-fail
+      - name: Turnstile test key that always PASSES -> the flows
+        env:
+          LAB_TURNSTILE_SECRET: 1x0000000000000000000000000000000AA
+        run: scripts/lab/auth-lab.sh flows
+      - if: failure()
+        run: tail -n 80 "$RUNNER_TEMP/fn.log" || true
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30

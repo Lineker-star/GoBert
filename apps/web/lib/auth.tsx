@@ -53,6 +53,7 @@ function friendlyError(message: string | undefined, fallback = "generic"): strin
   const m = message.toLowerCase();
   if (m.includes("city_required") || m.includes("city required")) return "city_required";
   if (m.includes("captcha")) return "captcha_failed";
+  if (m.includes("country is not served")) return "country_not_served";
   if (m.includes("rate") || m.includes("too many") || m.includes("security purposes")) return "rate_limited";
   if (m.includes("invalid login") || m.includes("invalid credentials")) return "invalid_credentials";
   if (m.includes("already registered") || m.includes("already exists")) return "already_registered";
@@ -216,6 +217,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!/^\d{6}$/.test(token)) return { error: "invalid_otp", hasProfile: false, role: null };
       if (USE_MOCKS) return mockSignIn(phone, { phone });
       const code = await guestCode();
+      const checked = await sb.verifyPhoneCode(phone, token);
+      if (checked.session) return afterSignIn(checked.session, code);
+      if (checked.error !== "fallback") return { error: checked.error, hasProfile: false, role: null };
+      // Rollout only: codes texted before the phone-verify switch are Supabase's own.
       const { data, error } = await supabase.auth.verifyOtp({ phone, token, type: "sms" });
       if (error) return { error: friendlyError(error.message), hasProfile: false, role: null };
       return afterSignIn(data.session, code);

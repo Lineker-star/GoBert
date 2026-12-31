@@ -449,5 +449,10 @@ enabled = true
 verify_jwt = false
 
 # Push notifications. Called by the database with a Vault token that the function verifies, so no JWT.
+# Phase 5: checks the 6-digit SMS code (5 tries) before Supabase Auth opens the session.
+# People call it while signing in, so no JWT.
+[functions.phone-verify]
+verify_jwt = false
+
 [functions.push-dispatch]
 verify_jwt = false
