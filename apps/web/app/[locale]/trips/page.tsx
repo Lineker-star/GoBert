@@ -17,7 +17,7 @@ type Tab = "rides" | "rentals" | "parcels";
 export default function TripsPage() {
   const t = useTranslations();
   return (
-    <RequireAuth allowGuest roles={["customer", "rider"]}>
+    <RequireAuth allowGuest roles={["customer", "rider", "business"]}>
       <AppShell title={t("trips.title")}>
         <Trips />
       </AppShell>
@@ -25,9 +25,30 @@ export default function TripsPage() {
   );
 }
 
+/** L11: a rider is also a customer, so both sides are one tap apart. */
 function Trips() {
+  const t = useTranslations("trips");
   const { role } = useAuth();
-  return role === "rider" ? <RiderHistory /> : <CustomerTrips />;
+  const [side, setSide] = useState<"rider" | "customer">("rider");
+  if (role !== "rider") return <CustomerTrips />;
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-1 rounded-2xl border border-grey bg-white p-1" role="tablist">
+        {(["rider", "customer"] as const).map((s) => (
+          <button
+            key={s}
+            role="tab"
+            aria-selected={side === s}
+            onClick={() => setSide(s)}
+            className={cx("rounded-xl px-3 py-2 text-sm font-semibold", side === s ? "bg-forest text-white" : "text-charcoal/60")}
+          >
+            {t(s === "rider" ? "asRider" : "asCustomer")}
+          </button>
+        ))}
+      </div>
+      {side === "rider" ? <RiderHistory /> : <CustomerTrips />}
+    </div>
+  );
 }
 
 function CustomerTrips() {

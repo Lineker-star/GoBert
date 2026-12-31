@@ -549,7 +549,18 @@
       "directoryHint": "{count} verified providers online now",
       "expressTitle": "Send a parcel",
       "expressHint": "Delivered in your town by a verified courier",
-      "verifiedNote": "Every GoBert rider is verified by our team."
+      "verifiedNote": "Every GoBert rider is verified by our team.",
+      "addRole": {
+        "title": "Earn with GoBert",
+        "hint": "Keep your customer account and add a rider or business account. It is verified separately, by an admin.",
+        "rider": "Become a rider",
+        "business": "Register my business",
+        "confirmRider": "Add a rider account to this account? You keep every customer feature. This can't be undone.",
+        "confirmBusiness": "Add a business account to this account? You keep every customer feature. This can't be undone.",
+        "yes": "Yes, continue",
+        "no": "Cancel",
+        "error": "Not possible right now. Please try again later."
+      }
     },
     "rider": {
       "finishTitle": "Finish your rider application",
@@ -686,7 +697,9 @@
     "emptyParcels": "No parcels sent yet.",
     "cancelRental": "Cancel this request",
     "completed": "Completed trips",
-    "earned": "Total earned"
+    "earned": "Total earned",
+    "asRider": "As a rider",
+    "asCustomer": "As a customer"
   },
   "directory": {
     "title": "Directory",

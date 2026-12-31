@@ -14,6 +14,7 @@ import { formatDate, formatXAF } from "@/lib/format";
 import { Alert, Badge, Button, Card, EmptyState, STATUS_TONE, SectionTitle, cx } from "@/components/ui/primitives";
 import { ServiceIcon } from "@/components/ui/brand";
 import { serviceHref } from "@/lib/vehicle-param";
+import AddRoleCard from "./AddRoleCard";
 
 const TILES = (
   [
@@ -276,6 +277,7 @@ export default function CustomerDashboard() {
             <div className="absolute inset-0 bg-gradient-to-t from-forest/90 to-transparent" />
             <p className="absolute bottom-3 left-4 right-4 text-sm font-bold text-white">{t("dashboard.customer.verifiedNote")}</p>
           </div>
+          <AddRoleCard />
         </section>
       </div>
     </div>
