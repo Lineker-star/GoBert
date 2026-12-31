@@ -54,7 +54,8 @@
       "media_approved": "Vos nouvelles photos sont validées et visibles par les clients.",
       "media_rejected": "Vos nouvelles photos n'ont pas été acceptées. Motif : {reason}",
       "rider_available": "Un rider est maintenant en ligne près de vous. Vous pouvez réserver.",
-      "sms_budget": "Alerte : la limite de {limit} SMS de connexion par jour est atteinte. Les envois reprennent à minuit."
+      "sms_budget": "Alerte : la limite de {limit} SMS de connexion par jour est atteinte. Les envois reprennent à minuit.",
+      "provider_reverify": "Le compte de {name} est suspendu après {days} jours sans utilisation : vérifiez à nouveau sa pièce d'identité avant de le réactiver."
     }
   },
   "roles": {

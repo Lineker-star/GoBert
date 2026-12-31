@@ -54,7 +54,8 @@
       "media_approved": "Your new photos are approved and visible to customers.",
       "media_rejected": "Your new photos were not accepted. Reason: {reason}",
       "rider_available": "A rider is now online near you. You can book now.",
-      "sms_budget": "Alert: the daily limit of {limit} sign-in texts is reached. Sending resumes at midnight."
+      "sms_budget": "Alert: the daily limit of {limit} sign-in texts is reached. Sending resumes at midnight.",
+      "provider_reverify": "{name}'s account is on hold after {days} days without use: check their ID again before approving it."
     }
   },
   "roles": {
