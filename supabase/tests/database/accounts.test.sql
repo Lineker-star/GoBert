@@ -92,7 +92,7 @@ select is(my_provider_id(), null, 'the new rider owns no listing');
 select is(is_admin(), false, 'and is not an admin');
 select is(set_online(true, 4.578, 13.685), false, 'cannot go online');
 select is(accept_trip('00000000-0000-4000-a000-000000005202'), false, 'cannot accept a trip');
-select lives_ok($ select register_profile('customer', 'Test Rider', null, 'Bertoua', 'fr') $,
+select lives_ok($$ select register_profile('customer', 'Test Rider', null, 'Bertoua', 'fr') $$,
   'a second sign-up call only updates the name and city ...');
 reset role;
 select is((select role::text from profiles where user_id = '00000000-0000-4000-a000-000000005005'), 'provider',

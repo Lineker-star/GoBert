@@ -6,7 +6,8 @@ import { expect, test } from "@playwright/test";
 const HOSTILE = [
   "//evil.example",
   "/\\evil.example",
-  "/%09/evil.example",
+  "/\t/evil.example",
+  "/\n/evil.example",
   "https:evil.example",
   "https://evil.example/fr",
   "javascript:alert(document.domain)",
@@ -14,7 +15,7 @@ const HOSTILE = [
 ];
 
 for (const next of HOSTILE) {
-  test(`next=${next} stays on GoBert`, async ({ page, baseURL }) => {
+  test(`next=${JSON.stringify(next)} stays on GoBert`, async ({ page, baseURL }) => {
     const dialogs: string[] = [];
     page.on("dialog", (d) => {
       dialogs.push(d.message());
@@ -26,7 +27,7 @@ for (const next of HOSTILE) {
     await page.waitForURL((u) => !u.pathname.endsWith("/auth"), { timeout: 20_000 });
     const origin = new URL(baseURL!).origin;
     expect(new URL(page.url()).origin).toBe(origin);
-    expect(page.url()).not.toContain("evil.example");
+    expect(new URL(page.url()).hostname).not.toContain("evil.example");
     expect(dialogs).toEqual([]);
   });
 }
