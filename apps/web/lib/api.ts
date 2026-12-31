@@ -76,6 +76,14 @@ export const registerUser = (input: {
   language?: "fr" | "en";
 }) => (USE_MOCKS ? post<MockUser>("/api/mock/users", input) : sb.registerUser(input));
 
+/** L11: a customer adds a rider or business side; it is verified separately (application). */
+export const addProviderRole = async (id: string, kind: "rider" | "business"): Promise<MockUser> => {
+  if (!USE_MOCKS) return sb.addProviderRole(kind);
+  const u = await getUser(id);
+  if (u.role !== "customer") throw new ApiError(409, { error: "this account already has a rider or business side" });
+  return post<MockUser>("/api/mock/users", { ...u, role: kind });
+};
+
 export const updateUser = (input: { id: string; full_name?: string; email?: string | null; city?: string; language?: "fr" | "en" }) =>
   USE_MOCKS ? patch<MockUser>("/api/mock/users", input) : sb.updateUser(input);
 

@@ -77,6 +77,9 @@ export const registerUser = (input: { role: UserRole; full_name: string; email?:
     p_language: input.language ?? "fr",
   });
 
+/** L11: a customer adds a rider or business side (once); it is verified separately. */
+export const addProviderRole = (kind: "rider" | "business") => rpc<MockUser>("add_provider_role", { p_kind: kind });
+
 export const updateUser = (input: { full_name?: string; email?: string | null; city?: string; language?: "fr" | "en" }) =>
   rpc<MockUser>("update_profile", {
     p_full_name: input.full_name ?? null,

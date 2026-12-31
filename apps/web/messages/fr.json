@@ -552,7 +552,18 @@
       "directoryHint": "{count} prestataires vérifiés en ligne",
       "expressTitle": "Envoyer un colis",
       "expressHint": "Livré dans votre ville par un livreur vérifié",
-      "verifiedNote": "Chaque rider GoBert est vérifié par notre équipe."
+      "verifiedNote": "Chaque rider GoBert est vérifié par notre équipe.",
+      "addRole": {
+        "title": "Gagnez de l'argent avec GoBert",
+        "hint": "Gardez votre compte client et ajoutez un compte rider ou entreprise. Il sera vérifié à part, par un administrateur.",
+        "rider": "Devenir rider",
+        "business": "Inscrire mon entreprise",
+        "confirmRider": "Ajouter un compte rider à ce compte ? Vous gardez toutes vos fonctions client. Ce choix est définitif.",
+        "confirmBusiness": "Ajouter un compte entreprise à ce compte ? Vous gardez toutes vos fonctions client. Ce choix est définitif.",
+        "yes": "Oui, continuer",
+        "no": "Annuler",
+        "error": "Impossible pour le moment. Réessayez plus tard."
+      }
     },
     "rider": {
       "finishTitle": "Terminez votre inscription rider",
@@ -689,7 +700,9 @@
     "emptyParcels": "Aucun colis envoyé pour l'instant.",
     "cancelRental": "Annuler cette demande",
     "completed": "Courses terminées",
-    "earned": "Total gagné"
+    "earned": "Total gagné",
+    "asRider": "Comme rider",
+    "asCustomer": "Comme client"
   },
   "directory": {
     "title": "Annuaire",
