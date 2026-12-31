@@ -30,6 +30,7 @@ update who set claims = case
   when name = 'anon' then '{"role":"anon"}'::jsonb
   else jsonb_build_object('sub', uid, 'role', 'authenticated', 'aal', case when name = 'admin' then 'aal2' else 'aal1' end,
                           'is_anonymous', name = 'guest') end;
+grant select on who to anon, authenticated;  -- the attack section below reads the callers' claims
 
 insert into auth.users (instance_id, id, aud, role, email, is_anonymous, created_at, updated_at)
 select distinct '00000000-0000-0000-0000-000000000000'::uuid, uid, 'authenticated', 'authenticated',
@@ -128,7 +129,8 @@ insert into expect values
   ('wallet_ledger', 'provider_id = :pid or :adm'),
   ('bookings', 'passenger_user = :uid or provider_id = :pid or :adm'),
   ('notifications', 'user_id = :uid'),
-  ('parcels', 'sender_user = :uid or provider_id = :pid or :adm'),
+  -- parcels: no direct read grant at all; senders and couriers use get_parcel() / my_parcels().
+  ('parcels', 'false'),
   ('payments', 'booking_id in (select id from public.bookings where passenger_user = :uid) or :adm'),
   ('profiles', 'user_id = :uid or :adm'),
   ('provider_applications', 'user_id = :uid or :adm'),
