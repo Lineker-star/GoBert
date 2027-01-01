@@ -26,10 +26,9 @@ const nextConfig = {
   images: {
     formats: ["image/avif", "image/webp"],
     minimumCacheTTL: 60 * 60 * 24 * 7,
-    remotePatterns: [
-      { protocol: "https", hostname: "i.pravatar.cc" },
-      { protocol: "https", hostname: "tile.openstreetmap.org" },
-    ],
+    // Production builds optimise only the app's own images: no outside host can be fetched or billed
+    // through /_next/image. Map tiles load straight from the tile server; avatars exist only in mocks.
+    remotePatterns: process.env.NEXT_PUBLIC_USE_MOCKS === "true" ? [{ protocol: "https", hostname: "i.pravatar.cc" }] : [],
   },
   async headers() {
     return [

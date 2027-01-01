@@ -73,7 +73,8 @@ test.describe("admin console", () => {
     ["/pricing", false],
   ];
   for (const [path, mustShow] of pages) {
-    test(`no injection on ${path.replace(/[0-9a-f-]{36}/, ":id")}`, async ({ page }) => {
+    const title = path === `/providers/${RIDER}` ? "/providers/:rider" : path === `/providers/${BUSINESS}` ? "/providers/:business" : path;
+    test(`no injection on ${title}`, async ({ page }) => {
       const dialogs: string[] = [];
       page.on("dialog", (d) => {
         dialogs.push(d.message());

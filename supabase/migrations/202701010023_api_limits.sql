@@ -6,6 +6,9 @@
 --      search, public profiles, reviews) have no limit at all. The assistant's knowledge search stays
 --      STABLE (it can never write, tested in assistant_search.test.sql), so it cannot count calls
 --      itself; it uses no paid AI and reads only the public knowledge table.
+--   5. PostGIS installed ~700 functions in the public schema, and the API lets visitors call every one
+--      (OWASP ZAP: 330 server errors, a false "SQL injection" on addauth()). The app's own functions
+--      use PostGIS with their owner's rights, so API callers need none of them directly.
 -- Additive: no table or column is dropped or rewritten.
 
 -- ---------------------------------------------------------------- 1. estimate_fare: server only
@@ -142,3 +145,19 @@ notify pgrst, 'reload config';
 
 comment on function api_throttle() is 'PostgREST db-pre-request: rate limits for public functions (per account, or per visitor address).';
 comment on function rate_hit(text, uuid, int, interval) is 'Counts one hit; raises HTTP 429 with Retry-After (sqlstate PGRST) past the limit.';
+
+-- ---------------------------------------------------------------- 5. PostGIS functions are not API endpoints
+-- Only direct calls are closed: the app's security-definer functions run PostGIS as their owner.
+-- An "alter extension postgis update" recreates functions with the default grant: the Test Lab
+-- attack job fails if any PostGIS function becomes callable again.
+do $$
+declare f regprocedure;
+begin
+  for f in select p.oid::regprocedure
+             from pg_proc p join pg_depend d on d.objid = p.oid and d.deptype = 'e'
+             join pg_extension e on e.oid = d.refobjid and e.extname in ('postgis', 'postgis_topology', 'postgis_raster')
+             join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.prokind in ('f', 'p') loop
+    execute format('revoke execute on function %s from public, anon, authenticated', f);
+  end loop;
+end $$;

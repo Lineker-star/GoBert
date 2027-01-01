@@ -6,19 +6,23 @@ import fs from "node:fs";
 import path from "node:path";
 
 const dir = process.argv[2] ?? "zap-out";
-// pluginid -> why it is not a real problem here. Each entry needs a reason a reviewer can check.
-const ACCEPTED_HIGH = {};
+// High alerts judged not to be real problems: plugin, where (every instance must match), and a reason
+// a reviewer can check.
+const ACCEPTED_HIGH = [
+  { plugin: "43", where: /^http:\/\/localhost:3000\/_next\/image\?/, reason: "Source Code Disclosure - File Inclusion on /_next/image: ZAP only compares the optimiser's error answers for url=/image and a random value. The optimiser serves images from the app's own public folder (no outside host in production builds) and never returns source files." },
+];
+const accepted = (r) => ACCEPTED_HIGH.find((a) => a.plugin === String(r.id) && r.uris.length > 0 && r.uris.every((u) => a.where.test(u)));
 
 const RISK = ["Informational", "Low", "Medium", "High"];
 const rows = [];
 let reports = 0;
-for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".json"))) {
+for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsWith("openapi"))) {
   const j = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
   reports++;
   for (const site of j.site ?? []) {
     for (const a of site.alerts ?? []) {
       rows.push({ scan: f.replace(/\.json$/, ""), risk: Number(a.riskcode), name: a.name ?? a.alert, id: a.pluginid, n: a.instances?.length ?? Number(a.count ?? 0),
-                  example: a.instances?.[0]?.uri ?? "" });
+                  example: a.instances?.[0]?.uri ?? "", uris: (a.instances ?? []).map((i) => i.uri ?? "") });
     }
   }
 }
@@ -34,7 +38,8 @@ console.log(table);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## OWASP ZAP alerts\n\n${table}\n`);
 fs.writeFileSync(path.join(dir, "triage.md"), table + "\n");
 
-const high = rows.filter((r) => r.risk >= 3 && !ACCEPTED_HIGH[r.id]);
+const high = rows.filter((r) => r.risk >= 3 && !accepted(r));
+for (const r of rows.filter((r) => r.risk >= 3 && accepted(r))) console.log(`accepted High: ${r.scan} ${r.name} (plugin ${r.id}): ${accepted(r).reason}`);
 for (const r of high) console.log(`::error title=ZAP High::${r.scan}: ${r.name} (plugin ${r.id}) at ${r.example}`);
 console.log(`\n${rows.length} alert types across ${reports} scans; ${rows.filter((r) => r.risk === 3).length} High, ${rows.filter((r) => r.risk === 2).length} Medium; ${high.length} High not accepted`);
 process.exit(high.length ? 1 : 0);
