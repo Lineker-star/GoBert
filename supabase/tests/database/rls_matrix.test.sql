@@ -313,7 +313,7 @@ select is_empty($$ select 1 from jsonb_array_elements(search_providers(p_limit =
 select is(get_public_provider('00000000-0000-4000-a000-000000004104') ->> 'has_phone', 'true', 'the directory says the rider can be called');
 select is(reveal_provider_contact('00000000-0000-4000-a000-000000004104') ->> 'phone', '+237600004104', 'a registered customer gets one rider''s number on request');
 select ok(reveal_provider_contact('00000000-0000-4000-a000-000000004106') is null, 'no number for a rider who is not approved');
-select throws_ok($$ select count(reveal_provider_contact('00000000-0000-4000-a000-000000004104')) from generate_series(1, 25) $$, 'P0001', 'rate limit reached',
+select throws_like($ select count(reveal_provider_contact('00000000-0000-4000-a000-000000004104')) from generate_series(1, 25) $, '%rate limit reached%',
   'numbers stop after 20 requests an hour');
 select is_empty($$ select 1 from contact_reveals $$, 'a customer cannot read the release log');
 reset role;

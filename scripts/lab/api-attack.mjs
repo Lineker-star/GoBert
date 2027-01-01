@@ -32,6 +32,11 @@ for (const u of [API, DB]) {
 // Open findings that this harness shows but that are fixed in a later pull request. Each entry
 // must name its finding (docs/hardening/FINDINGS.md). A check listed here prints "open" instead
 // of failing; it must be removed from this list by the pull request that fixes it.
+// Tables that signed-in users may write directly, with the reason. Each one's rows are in the
+// protected snapshot (lab.snap), so the attacks above prove that only an admin can change them.
+const DIRECT_WRITE = {
+  ai_settings: "the admin console saves the assistant settings directly; RLS policy \"ai settings admin\" allows only is_admin()",
+};
 const KNOWN = new Map([
   // ["check name", "P6-x"],
 ]);
@@ -195,12 +200,15 @@ const ATTACKERS = { anon: ANON, B: TOK.B, R2: TOK.R2, BZ: TOK.BZ, adminAal1: TOK
 const FUNCS = sqlJson(`select coalesce(json_agg(f order by f.name), '[]') from (
   select p.proname as name, p.oid::regprocedure::text as sig,
          coalesce((select json_agg(json_build_object('name', a.n, 'type', format_type(a.t, null)) order by a.o)
-                     from unnest(p.proargnames[1:p.pronargs], p.proargtypes::oid[]) with ordinality a(n, t, o)), '[]') as args,
+                     from unnest(coalesce(p.proallargtypes, p.proargtypes::oid[]),
+                                 coalesce(p.proargmodes, array_fill('i'::"char", array[p.pronargs])),
+                                 coalesce(p.proargnames, array_fill(null::text, array[coalesce(array_length(p.proallargtypes, 1), p.pronargs)])))
+                          with ordinality a(t, m, n, o)
+                    where a.m in ('i', 'b', 'v')), '[]') as args,
          has_function_privilege('anon', p.oid, 'execute') as anon,
          has_function_privilege('authenticated', p.oid, 'execute') as auth
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prokind = 'f' and p.prorettype <> 'trigger'::regtype
-     and (p.proargmodes is null or not ('o' = any(p.proargmodes) or 't' = any(p.proargmodes)))
      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))) f`);
 report.catalogue = FUNCS.map((f) => ({ sig: f.sig, anon: f.anon, auth: f.auth }));
@@ -221,6 +229,7 @@ function plausible(name, type, idValue) {
     return {};
   }
   if (type === "text[]") return ["x"];
+  if (type === "geography" || type === "geometry") return "SRID=4326;POINT(9.7 4.05)";
   if (/int|numeric|double|real/.test(type)) {
     if (/lat$/.test(n)) return 4.05;
     if (/lng$/.test(n)) return 9.7;
@@ -309,11 +318,16 @@ const RELS = sqlJson(`select coalesce(json_agg(json_build_object('name', c.relna
     }
     for (const role of ["anon", "auth"]) {
       for (const w of ["insert", "update", "delete"]) {
-        if (t[role][w] && t.kind === "r") check(false, `tables: ${role === "auth" ? "signed-in users" : "visitors"} hold ${w} on ${t.name}`);
+        if (t[role][w] && t.kind === "r" && !(role === "auth" && DIRECT_WRITE[t.name])) check(false, `tables: ${role === "auth" ? "signed-in users" : "visitors"} hold ${w} on ${t.name}`);
       }
     }
   }
   check(RELS.length > 20, "tables: every table and view was read and written", `${RELS.length}`);
+  for (const t of Object.keys(DIRECT_WRITE)) {
+    const pol = sqlJson(`select coalesce(json_agg(json_build_object('cmd', cmd, 'using', qual, 'check', with_check)), '[]') from pg_policies where schemaname = 'public' and tablename = '${t}'`);
+    const ok = pol.length > 0 && pol.every((p) => [p.using, p.check].every((e) => e == null || /^\(*\s*(select\s+)?(public\.)?is_admin\(\)(\s+as\s+is_admin)?\s*\)*$/i.test(e.trim())));
+    check(ok, `tables: ${t} is writable only through an admin-only policy`, JSON.stringify(pol));
+  }
 }
 
 // ---------------------------------------------------------------- 4. storage
@@ -350,29 +364,34 @@ const RELS = sqlJson(`select coalesce(json_agg(json_build_object('name', c.relna
   }
   // Public bucket: only real images, in the uploader's own folder.
   const bad = {
-    "an HTML page": ["x.html", "<html><script>alert(1)</script></html>", "text/html"],
-    "an SVG image": ["x.svg", '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>', "image/svg+xml"],
-    "a PDF in the public bucket": ["x.pdf", "%PDF-1.4", "application/pdf"],
+    // Every name ends in .jpg, so only the declared type or the size can be what refuses the file.
+    "an HTML page": ["page.jpg", "<html><script>alert(1)</script></html>", "text/html"],
+    "an SVG image": ["vector.jpg", '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>', "image/svg+xml"],
+    "a PDF in the public bucket": ["doc.jpg", "%PDF-1.4", "application/pdf"],
     "a file over the size limit": ["big.jpg", Buffer.concat([JPEG, Buffer.alloc(800 * 1024)]), "image/jpeg"],
   };
+  const okPhoto = await up("public-media", `${R}/lab-real-photo.jpg`, JPEG, "image/jpeg", TOK.R);
+  check(okPhoto.status === 200, "storage: a rider can upload a real photo to their public folder (sanity)", `HTTP ${okPhoto.status} ${okPhoto.text.slice(0, 120)}`);
   for (const [what, [name, bytes, type]] of Object.entries(bad)) {
-    const r = await up("public-media", `${B}/lab-${name}`, Buffer.from(bytes), type, TOK.B);
-    check(r.status >= 400, `storage: a customer cannot upload ${what} to public-media`, `HTTP ${r.status}`);
+    const r = await up("public-media", `${R}/lab-${name}`, Buffer.from(bytes), type, TOK.R);
+    check(r.status >= 400, `storage: a rider cannot upload ${what} to public-media`, `HTTP ${r.status}`);
   }
+  const custPhoto = await up("public-media", `${B}/lab-customer.jpg`, JPEG, "image/jpeg", TOK.B);
+  check(custPhoto.status >= 400, "storage: a customer cannot upload public photos", `HTTP ${custPhoto.status}`);
   // Supabase Storage trusts the declared type and cannot look inside a file. A page disguised as a
   // photo must at least never run as a page: served as an image, with browsers told not to guess.
-  const disguised = await up("public-media", `${B}/lab-disguised.jpg`, Buffer.from("<html><script>alert(1)</script></html>"), "image/jpeg", TOK.B);
+  const disguised = await up("public-media", `${R}/lab-disguised.jpg`, Buffer.from("<html><script>alert(1)</script></html>"), "image/jpeg", TOK.R);
   report.disguisedUpload = disguised.status;
   if (disguised.status === 200) {
-    const got = await call("GET", `/storage/v1/object/public/public-media/${B}/lab-disguised.jpg`);
+    const got = await call("GET", `/storage/v1/object/public/public-media/${R}/lab-disguised.jpg`);
     const type = got.headers.get("content-type") ?? "";
     const sniff = got.headers.get("x-content-type-options") ?? "";
     report.disguisedServed = { type, sniff };
     check(/^image\//.test(type) && /nosniff/i.test(sniff), "storage: a page disguised as a photo is served as an image that browsers will not run", `${type} / ${sniff || "no nosniff"}`);
   }
-  const other = await up("public-media", `${A}/lab-by-b.jpg`, JPEG, "image/jpeg", TOK.B);
-  check(other.status >= 400, "storage: a customer cannot upload into another user's public folder", `HTTP ${other.status}`);
-  const anonUp = await up("public-media", `${B}/lab-anon.jpg`, JPEG, "image/jpeg", ANON);
+  const other = await up("public-media", `${R}/lab-by-r2.jpg`, JPEG, "image/jpeg", TOK.R2);
+  check(other.status >= 400, "storage: a rider cannot upload into another rider's public folder", `HTTP ${other.status}`);
+  const anonUp = await up("public-media", `${R}/lab-anon.jpg`, JPEG, "image/jpeg", ANON);
   check(anonUp.status >= 400, "storage: a visitor cannot upload to public-media", `HTTP ${anonUp.status}`);
   const buckets = sqlJson(`select json_agg(json_build_object('id', id, 'public', public, 'limit', file_size_limit, 'types', allowed_mime_types)) from storage.buckets`);
   report.buckets = buckets;
@@ -501,7 +520,23 @@ function hostileFor(a) {
   }
 }
 
-// ---------------------------------------------------------------- 7. CORS and caching of API answers
+// ---------------------------------------------------------------- 7. rate limits over HTTP
+{
+  const C = userToken(uid("customer10@example.test"));
+  const quote = { p_plat: 4.05, p_plng: 9.7, p_dlat: 4.06, p_dlng: 9.71, p_vtype: "moto", p_distance_m: 2000 };
+  let last;
+  for (let i = 0; i < 101; i++) last = await rpc("quote_trip", quote, C);
+  check(last.status === 429, "limits: the 101st quote in 10 minutes from one account gets HTTP 429", `HTTP ${last.status} ${last.text.slice(0, 120)}`);
+  check(/^\d+$/.test(last.headers.get("retry-after") ?? ""), "limits: with a Retry-After header", last.headers.get("retry-after") ?? "(none)");
+  check(/rate_limited/.test(last.text), "limits: and the hint the apps show as a clear message", last.text.slice(0, 160));
+  const ip = { "cf-connecting-ip": "198.51.100.23" };
+  for (let i = 0; i < 601; i++) last = await call("POST", "/rest/v1/rpc/quote_trip", { body: quote, headers: ip });
+  check(last.status === 429 && /^\d+$/.test(last.headers.get("retry-after") ?? ""), "limits: the 601st quote from one visitor address gets 429 with Retry-After", `HTTP ${last.status}`);
+  const other = await call("POST", "/rest/v1/rpc/quote_trip", { body: quote, headers: { "cf-connecting-ip": "198.51.100.24" } });
+  check(other.status === 200, "limits: another visitor address still gets quotes", `HTTP ${other.status}`);
+}
+
+// ---------------------------------------------------------------- 8. CORS and caching of API answers
 {
   const pre = await call("OPTIONS", "/rest/v1/rpc/my_trips", { headers: { Origin: "https://evil.example", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,apikey,content-type" } });
   report.cors = { status: pre.status, allowOrigin: pre.headers.get("access-control-allow-origin"), allowCredentials: pre.headers.get("access-control-allow-credentials") };
