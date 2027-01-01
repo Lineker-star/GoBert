@@ -93,6 +93,21 @@ export type Activity = {
 };
 
 export type DayStat = { day: string; trips: number; completed: number; cancelled: number; revenue_xaf: number; rentals: number; parcels: number; signups: number; applications: number };
+/** A signal for review (migration 0024). Flags never block anyone by themselves. */
+export type FraudFlag = {
+  id: string;
+  kind: "impossible_speed" | "self_booking" | "same_phone" | "repeated_cancellations" | "pin_skipped" | "pin_locked";
+  status: "open" | "dismissed" | "confirmed";
+  created_at: string;
+  details: Record<string, unknown>;
+  ref_id: string | null;
+  note: string | null;
+  reviewed_at: string | null;
+  subject: string;
+  subject_name: string | null;
+  provider_id: string | null;
+  provider_name: string | null;
+};
 export type AuditRow = { id: string; actor: string | null; actor_name: string | null; action: string; entity: string; entity_id: string | null; reason: string | null; at: string };
 /** night_multiplier: applied from 22:00 to 06:00 (Douala time); 1 = no night surcharge. */
 export type PricingRule = { vehicle_type: string; base_fare: number; per_km: number; per_min: number; min_fare: number; night_multiplier: number };
@@ -166,6 +181,10 @@ export async function getUsers(role?: string, city?: string): Promise<User[]> {
 }
 
 export const getActivity = () => (USE_MOCKS ? get<Activity>("/api/mock/admin/activity") : rpc<Activity>("admin_activity"));
+export const getFlags = async (status: "open" | "dismissed" | "confirmed" | null): Promise<FraudFlag[] | null> =>
+  USE_MOCKS ? [] : rpc<FraudFlag[]>("admin_fraud_flags", { p_status: status, p_limit: 500 });
+export const reviewFlag = (id: string, status: "dismissed" | "confirmed", note: string) =>
+  rpcResult("admin_review_flag", { p_id: id, p_status: status, p_note: note });
 export const getAuditLog = async (): Promise<AuditRow[]> => (USE_MOCKS ? [] : (await rpc<AuditRow[]>("admin_audit_log")) ?? []);
 
 /** Signed URL (5 min) for a private verification document. */
