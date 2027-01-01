@@ -542,14 +542,22 @@ function hostileFor(a) {
   }
 }
 
-// ZAP's boolean SQL-injection payloads on an integer parameter (zap-triage.mjs accepts that alert):
-// both must be refused by the API's type check, with the same answer, before the function runs.
+// ZAP's boolean SQL-injection payloads on search_providers() (zap-triage.mjs accepts that alert):
+// integer parameters are refused by the API's cast before the function runs; text parameters are
+// compared as values, so the "true" and "false" payloads give the same, empty answer.
 {
   const D = userToken(uid("customer12@example.test"));
   const t = await rpc("search_providers", { p_offset: "10' AND '1'='1' -- " }, D);
   const f = await rpc("search_providers", { p_offset: "10' AND '1'='2' -- " }, D);
   check(t.status === 400 && f.status === 400 && /22P02/.test(t.text) && /22P02/.test(f.text),
-    "injection: ZAP's search_providers payloads are refused before the function runs", `${t.status} ${t.text.slice(0, 100)} / ${f.status}`);
+    "injection: ZAP's integer payloads on search_providers are refused before the function runs", `${t.status} ${t.text.slice(0, 100)} / ${f.status}`);
+  for (const p of ["p_city", "p_service", "p_kind", "p_query"]) {
+    const a = await rpc("search_providers", { [p]: "John Doe' OR '1'='1' -- " }, D);
+    const b = await rpc("search_providers", { [p]: "John Doe' AND '1'='2' -- " }, D);
+    const total = (r) => { try { return JSON.parse(r.text).total; } catch { return null; } };
+    check(a.status === 200 && b.status === 200 && total(a) === 0 && total(b) === 0,
+      `injection: ZAP's text payloads on search_providers(${p}) match nothing`, `${a.status}/${b.status} totals ${total(a)}/${total(b)}`);
+  }
 }
 
 // ---------------------------------------------------------------- 7. rate limits over HTTP

@@ -10,8 +10,8 @@ const dir = process.argv[2] ?? "zap-out";
 // a reviewer can check.
 const ACCEPTED_HIGH = [
   { plugin: "43", where: /^http:\/\/localhost:3000\/_next\/image\?/, reason: "Source Code Disclosure - File Inclusion on /_next/image: ZAP only compares the optimiser's error answers for url=/image and a random value. The optimiser serves images from the app's own public folder (no outside host in production builds) and never returns source files." },
-  { plugin: "40018", where: /\/rest\/v1\/rpc\/search_providers$/, params: ["p_offset", "p_limit"],
-    reason: "Boolean SQL injection guess on an integer parameter of search_providers(): the API casts the JSON value to integer before the function runs (a quoted string fails with 400), and the function builds no SQL text; ZAP compared error answers. Proven by the attack job check \"injection: ZAP's search_providers payloads are refused before the function runs\"." },
+  { plugin: "40018", where: /\/rest\/v1\/rpc\/search_providers$/, params: ["p_offset", "p_limit", "p_city", "p_service", "p_kind", "p_query"],
+    reason: "Boolean SQL injection guess on search_providers(): the function builds no SQL text; integer parameters are cast by the API before it runs (quoted strings fail with 400) and text parameters are compared as values. ZAP compared error or rate-limit answers. Proven each run by the attack job checks \"injection: ZAP's ... payloads on search_providers ...\"." },
 ];
 const accepted = (r) => ACCEPTED_HIGH.find((a) => a.plugin === String(r.id) && r.uris.length > 0 && r.uris.every((u) => a.where.test(u))
   && (!a.params || r.params.every((p) => a.params.includes(p))));
