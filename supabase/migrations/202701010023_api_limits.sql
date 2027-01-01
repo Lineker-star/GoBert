@@ -7,8 +7,9 @@
 --      STABLE (it can never write, tested in assistant_search.test.sql), so it cannot count calls
 --      itself; it uses no paid AI and reads only the public knowledge table.
 --   5. PostGIS installed ~700 functions in the public schema, and the API lets visitors call every one
---      (OWASP ZAP: 330 server errors, a false "SQL injection" on addauth()). The app's own functions
---      use PostGIS with their owner's rights, so API callers need none of them directly.
+--      (OWASP ZAP: 330 server errors, a false "SQL injection" on addauth()). Their privileges belong to
+--      the platform's admin role and cannot be revoked here, so api_throttle() answers 404 to any API
+--      call of an extension's function. The app's own functions keep using PostGIS as their owner.
 -- Additive: no table or column is dropped or rewritten.
 
 -- ---------------------------------------------------------------- 1. estimate_fare: server only
@@ -104,8 +105,16 @@ declare
   v_path text := current_setting('request.path', true);
   v_fn text; v_user int; v_ip int; v_hdr json; v_addr text;
 begin
-  if v_path is null or v_path !~ '^/rpc/[a-z_]+$' then return; end if;
+  if v_path is null or v_path !~ '^/rpc/[A-Za-z0-9_]+$' then return; end if;
   v_fn := substr(v_path, 6);
+  -- Extension functions (PostGIS, trigram, vector) are not API endpoints: answer as if they did not exist.
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+               join pg_depend d on d.objid = p.oid and d.deptype = 'e'
+              where n.nspname = 'public' and p.proname = v_fn) then
+    raise sqlstate 'PGRST' using
+      message = json_build_object('code', 'PGRST202', 'message', 'Could not find the function', 'details', null, 'hint', null)::text,
+      detail = json_build_object('status', 404, 'status_text', 'Not Found')::text;
+  end if;
   select t.u, t.i into v_user, v_ip
     from (values ('quote_trip', 100, 600), ('estimate_trip', 100, 600), ('search_providers', 100, 600),
                  ('nearby_riders', 150, 1500), ('list_public_providers', 150, 1500), ('list_rentals', 150, 1500),
@@ -143,21 +152,5 @@ alter function provider_reviews(uuid, integer, integer) volatile;
 alter role authenticator set pgrst.db_pre_request = 'public.api_throttle';
 notify pgrst, 'reload config';
 
-comment on function api_throttle() is 'PostgREST db-pre-request: rate limits for public functions (per account, or per visitor address).';
+comment on function api_throttle() is 'PostgREST db-pre-request: extension functions are not endpoints (404); rate limits for public functions (per account, or per visitor address).';
 comment on function rate_hit(text, uuid, int, interval) is 'Counts one hit; raises HTTP 429 with Retry-After (sqlstate PGRST) past the limit.';
-
--- ---------------------------------------------------------------- 5. PostGIS functions are not API endpoints
--- Only direct calls are closed: the app's security-definer functions run PostGIS as their owner.
--- An "alter extension postgis update" recreates functions with the default grant: the Test Lab
--- attack job fails if any PostGIS function becomes callable again.
-do $$
-declare f regprocedure;
-begin
-  for f in select p.oid::regprocedure
-             from pg_proc p join pg_depend d on d.objid = p.oid and d.deptype = 'e'
-             join pg_extension e on e.oid = d.refobjid and e.extname in ('postgis', 'postgis_topology', 'postgis_raster')
-             join pg_namespace n on n.oid = p.pronamespace
-            where n.nspname = 'public' and p.prokind in ('f', 'p') loop
-    execute format('revoke execute on function %s from public, anon, authenticated', f);
-  end loop;
-end $$;

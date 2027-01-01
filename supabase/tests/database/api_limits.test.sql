@@ -70,6 +70,10 @@ select is(pg_temp.hits(100), 'ok', '100 quotes in 10 minutes are allowed for an 
 select matches(pg_temp.err($$ select api_throttle() $$), '"status" : 429', 'the 101st is refused with 429');
 select pg_temp.request('/rpc/my_trips', null);
 select is(pg_temp.err($$ select pg_temp.hits(300) $$), 'no error', 'functions that are not listed are not limited here');
+select pg_temp.request('/rpc/addauth', null);
+select matches(pg_temp.err($$ select api_throttle() $$), '"status" : 404', 'a PostGIS function is not an API endpoint');
+select pg_temp.request('/rpc/postgis_full_version', null);
+select matches(pg_temp.err($$ select api_throttle() $$), '"status" : 404', 'not even its version');
 select pg_temp.request('/providers', null);
 select is(pg_temp.err($$ select api_throttle() $$), 'no error', 'table reads are not limited here');
 

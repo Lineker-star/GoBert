@@ -25,15 +25,19 @@ export function newNonce(): string {
 
 export function buildCsp(nonce: string, dev = process.env.NODE_ENV !== "production"): string {
   const supabaseHost = host(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  // Plain http only for a database on this machine (the Test Lab); anything else stays https.
+  const localDb = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(supabaseHost);
+  const sbHttp = supabaseHost ? `${localDb ? "http" : "https"}://${supabaseHost}` : "";
+  const sbWs = supabaseHost ? `${localDb ? "ws" : "wss"}://${supabaseHost}` : "";
   const reportUri = process.env.CSP_REPORT_URI || "https://gobert.online/api/csp-report";
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://challenges.cloudflare.com${dev ? " 'unsafe-eval'" : ""}`,
     "frame-src https://challenges.cloudflare.com",
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob:${supabaseHost ? ` https://${supabaseHost}` : ""}`,
+    `img-src 'self' data: blob:${sbHttp ? ` ${sbHttp}` : ""}`,
     "font-src 'self' data:",
-    `connect-src 'self' https://challenges.cloudflare.com${supabaseHost ? ` https://${supabaseHost} wss://${supabaseHost}` : ""}${dev ? " http://localhost:* ws:" : ""}`,
+    `connect-src 'self' https://challenges.cloudflare.com${sbHttp ? ` ${sbHttp} ${sbWs}` : ""}${dev ? " http://localhost:* ws:" : ""}`,
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",

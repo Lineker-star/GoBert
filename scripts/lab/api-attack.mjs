@@ -214,11 +214,21 @@ const FUNCS = sqlJson(`select coalesce(json_agg(f order by f.name), '[]') from (
 report.catalogue = FUNCS.map((f) => ({ sig: f.sig, anon: f.anon, auth: f.auth }));
 console.log(`catalogue: ${FUNCS.length} callable functions (${FUNCS.filter((f) => f.anon).length} by visitors)`);
 check(FUNCS.length > 40, "catalogue: the function list was read", `${FUNCS.length}`);
+// Extension functions (PostGIS...) are executable by everyone at the database level (the platform
+// owns them), but the API must refuse them: every one, as a visitor and as a customer.
 {
-  const ext = one(`select count(*) from pg_proc p join pg_depend d on d.objid = p.oid and d.deptype = 'e'
-                    join pg_extension e on e.oid = d.refobjid and e.extname like 'postgis%'
-                   where has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')`);
-  check(ext === "0", "catalogue: no PostGIS function is callable through the API", `${ext} callable`);
+  const names = sql(`select distinct p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                       join pg_depend d on d.objid = p.oid and d.deptype = 'e' where n.nspname = 'public'`).split("\n").filter(Boolean);
+  let reachable = [];
+  for (const [who, token] of [["anon", ANON], ["B", TOK.B]]) {
+    for (const n of names) {
+      const r = await rpc(n, {}, token);
+      if (r.status !== 404) reachable.push(`${n} as ${who}: ${r.status}`);
+    }
+  }
+  const direct = await rpc("postgis_full_version", {}, ANON);
+  check(names.length > 100 && reachable.length === 0, "catalogue: no extension function answers through the API", `${names.length} names; ${reachable.slice(0, 5).join(", ")}`);
+  check(direct.status === 404 && !/POSTGIS=/.test(direct.text), "catalogue: postgis_full_version() is not reachable (no version disclosure)", `HTTP ${direct.status}`);
 }
 
 // A plausible value for each parameter, so that calls get past type checks and reach the logic.
