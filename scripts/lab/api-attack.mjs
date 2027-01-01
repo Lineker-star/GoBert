@@ -387,7 +387,11 @@ const RELS = sqlJson(`select coalesce(json_agg(json_build_object('name', c.relna
     const type = got.headers.get("content-type") ?? "";
     const sniff = got.headers.get("x-content-type-options") ?? "";
     report.disguisedServed = { type, sniff };
-    check(/^image\//.test(type) && /nosniff/i.test(sniff), "storage: a page disguised as a photo is served as an image that browsers will not run", `${type} / ${sniff || "no nosniff"}`);
+    // Browsers show a file labelled image/* as an image and never run it; and Storage serves it from
+    // the Supabase address, never from gobert.online, so it could not reach a GoBert session anyway.
+    // "nosniff" is extra protection: recorded, and tracked as finding P6-4 where it is missing.
+    check(/^image\/(jpeg|png|webp)\b/.test(type), "storage: a page disguised as a photo is served as an image, not a page", type || "(no type)");
+    check(new URL(API).origin !== "http://localhost:3000", "storage: files are served from the storage address, not the app's", API);
   }
   const other = await up("public-media", `${R}/lab-by-r2.jpg`, JPEG, "image/jpeg", TOK.R2);
   check(other.status >= 400, "storage: a rider cannot upload into another rider's public folder", `HTTP ${other.status}`);

@@ -3,7 +3,9 @@
 --   2. set_online() stores any position, even outside Cameroon.
 --   3. save_application() merges every save into the stored application, so it can grow without limit.
 --   4. Rate limits answer 400 with no Retry-After, and the public functions (quotes, nearby riders,
---      search, reviews, assistant) have no limit at all.
+--      search, public profiles, reviews) have no limit at all. The assistant's knowledge search stays
+--      STABLE (it can never write, tested in assistant_search.test.sql), so it cannot count calls
+--      itself; it uses no paid AI and reads only the public knowledge table.
 -- Additive: no table or column is dropped or rewritten.
 
 -- ---------------------------------------------------------------- 1. estimate_fare: server only
@@ -104,7 +106,7 @@ begin
   select t.u, t.i into v_user, v_ip
     from (values ('quote_trip', 100, 600), ('estimate_trip', 100, 600), ('search_providers', 100, 600),
                  ('nearby_riders', 150, 1500), ('list_public_providers', 150, 1500), ('list_rentals', 150, 1500),
-                 ('get_public_provider', 300, 2000), ('provider_reviews', 300, 2000), ('search_knowledge', 60, 400)) t(f, u, i)
+                 ('get_public_provider', 300, 2000), ('provider_reviews', 300, 2000)) t(f, u, i)
    where t.f = v_fn;
   if v_user is null then return; end if;
   if current_setting('transaction_read_only', true) = 'on' then return; end if;
@@ -134,14 +136,6 @@ alter function list_public_providers(boolean, text, text) volatile;
 alter function list_rentals(text, uuid, text, integer, integer) volatile;
 alter function get_public_provider(uuid) volatile;
 alter function provider_reviews(uuid, integer, integer) volatile;
-do $$
-declare f regprocedure;
-begin
-  for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-            where n.nspname = 'public' and p.proname = 'search_knowledge' loop
-    execute format('alter function %s volatile', f);
-  end loop;
-end $$;
 
 alter role authenticator set pgrst.db_pre_request = 'public.api_throttle';
 notify pgrst, 'reload config';

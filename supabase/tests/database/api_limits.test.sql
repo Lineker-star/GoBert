@@ -50,7 +50,7 @@ select ok(not has_function_privilege('authenticated', 'estimate_fare(geography, 
 select ok(not has_function_privilege('authenticated', 'rate_hit(text, uuid, int, interval)', 'execute'), 'nobody can call rate_hit directly');
 
 -- ---------------------------------------------------------------- check_rate: HTTP 429 and Retry-After
-set local role authenticated;
+-- (check_rate is internal: called here as the owner, with customer 01's identity)
 select pg_temp.act('01');
 select check_rate('lab', 2, interval '1 hour');
 select check_rate('lab', 2, interval '1 hour');
@@ -63,6 +63,7 @@ select pg_temp.act('03');
 select is(pg_temp.err($$ select check_rate('lab', 2, interval '1 hour') $$), 'no error', 'another account has its own counter');
 
 -- ---------------------------------------------------------------- api_throttle: per account
+set local role authenticated;
 select pg_temp.act('01');
 select pg_temp.request('/rpc/quote_trip', null);
 select is(pg_temp.hits(100), 'ok', '100 quotes in 10 minutes are allowed for an account');
@@ -82,14 +83,14 @@ select pg_temp.request('/rpc/quote_trip', '203.0.113.8');
 select is(pg_temp.err($$ select api_throttle() $$), 'no error', 'another address is not affected');
 select pg_temp.request('/rpc/quote_trip', null);
 select is(pg_temp.err($$ select pg_temp.hits(700) $$), 'no error', 'with no trusted address header, no shared counter blocks everybody');
-select pg_temp.request('/rpc/search_knowledge', '203.0.113.9');
-select is(pg_temp.hits(400), 'ok', 'the assistant search allows 400 per address');
-select matches(pg_temp.err($$ select api_throttle() $$), '"status" : 429', 'and refuses the 401st');
+select pg_temp.request('/rpc/search_providers', '203.0.113.9');
+select is(pg_temp.hits(600), 'ok', 'the directory search allows 600 per address');
+select matches(pg_temp.err($$ select api_throttle() $$), '"status" : 429', 'and refuses the 601st');
 reset role;
 
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'public' and p.proname in ('quote_trip', 'estimate_trip', 'search_providers', 'nearby_riders', 'list_public_providers',
-                                                          'list_rentals', 'get_public_provider', 'provider_reviews', 'search_knowledge')
+                                                          'list_rentals', 'get_public_provider', 'provider_reviews')
               and p.provolatile <> 'v'), 0, 'every limited function runs in a read-write transaction');
 select ok(exists (select 1 from pg_db_role_setting s join pg_roles r on r.oid = s.setrole
                    where r.rolname = 'authenticator' and 'pgrst.db_pre_request=public.api_throttle' = any(s.setconfig)),
