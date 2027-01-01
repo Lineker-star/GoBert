@@ -261,6 +261,73 @@ jobs:
             admin.log
           retention-days: 7
 
+  # Phase 6 item 10: OWASP ZAP full scan of the web app's production build, and API scans of the
+  # local Supabase as a visitor and as a fake customer (scripts/lab/zap-scan.sh). Localhost only.
+  zap:
+    # Slow (about 30 minutes): weekly, on demand, or on a pull request labelled "attack".
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'attack')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BASE_URL: http://localhost:3000
+      DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      CSP_MODE: enforce
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (pinned 2026-12-29)
+        with: { version: "${{ env.SUPABASE_CLI_VERSION }}" }
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4 (pinned 2026-12-29)
+        with: { version: 12.3.4 }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (pinned 2026-12-29)
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: Start a local Supabase
+        run: supabase start -x studio,imgproxy,logflare,vector,edge-runtime,supavisor,mailpit,postgres-meta,realtime
+      - name: Local keys (never production ones) and a fake customer's token
+        run: |
+          supabase status -o env > lab.env
+          set -a; . ./lab.env; set +a
+          key="${ANON_KEY:-${PUBLISHABLE_KEY:-}}"
+          [ -n "$key" ] && [ -n "${JWT_SECRET:-}" ] && [ -n "${API_URL:-}" ] || { echo "::error::supabase status did not give the local keys"; exit 1; }
+          # nosemgrep: unsafe-add-mask-workflow-command -- throwaway keys of this machine's local Supabase, not user input
+          echo "::add-mask::$key"
+          scripts/lab/seed.sh
+          sub=$(psql "$DB_URL" -At -c "select id from auth.users where email = 'customer11@example.test'")
+          tok=$(SUB="$sub" SECRET="$JWT_SECRET" node -e '
+            const c = require("crypto"); const b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+            const now = Math.floor(Date.now() / 1000);
+            const h = b({ alg: "HS256", typ: "JWT" }), p = b({ aud: "authenticated", role: "authenticated", sub: process.env.SUB, iat: now, exp: now + 7200, is_anonymous: false, aal: "aal1" });
+            console.log(h + "." + p + "." + c.createHmac("sha256", process.env.SECRET).update(h + "." + p).digest("base64url"));')
+          # nosemgrep: unsafe-add-mask-workflow-command -- a token signed with this machine's throwaway lab secret
+          echo "::add-mask::$tok"
+          { echo "SUPABASE_URL=$API_URL"; echo "ANON_KEY=$key"; echo "CUSTOMER_TOKEN=$tok";
+            echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"; echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$key"; } >> "$GITHUB_ENV"
+          rm lab.env
+      - name: Production build of the web app, started on :3000
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+          nohup pnpm exec next start -p 3000 > ../../web.log 2>&1 &
+          for i in $(seq 60); do curl -sf -o /dev/null "$BASE_URL/fr" && exit 0; sleep 2; done
+          tail -30 ../../web.log; exit 1
+      - name: OWASP ZAP scans
+        run: scripts/lab/zap-scan.sh
+      - name: Triage (fails on a High alert without a written reason)
+        if: success() || failure()
+        run: node scripts/lab/zap-triage.mjs zap-out
+      - if: success() || failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
+        with:
+          name: zap-reports
+          path: |
+            zap-out/*.html
+            zap-out/*.json
+            zap-out/triage.md
+          retention-days: 30
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30
