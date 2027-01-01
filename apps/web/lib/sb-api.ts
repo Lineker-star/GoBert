@@ -40,6 +40,7 @@ function toApiError(e: RpcError): ApiError {
   if (e.hint === "rate_limited") return new ApiError(429, { error: "rate_limited" });
   if (isQuoteError(e.hint)) return new ApiError(409, { error: e.hint });
   if (e.hint === "outside_area" || e.hint === "city_required" || e.hint === "phone_required") return new ApiError(422, { error: e.hint });
+  if (e.hint === "trip_in_progress") return new ApiError(409, { error: e.hint });
   if (/authentication required|sign in required|JWT/i.test(msg)) return new ApiError(401, { error: msg });
   if (/blocked|admin|forbidden|permission denied/i.test(msg)) return new ApiError(403, { error: msg });
   if (/unavailable/i.test(msg)) return new ApiError(409, { error: msg });
@@ -262,7 +263,7 @@ export const getProviderBookings = () => rpc<MockBooking[]>("provider_trips");
 
 export const getRentals = (o: { city?: string | null; provider?: string | null }) =>
   rpc<RentalVehicle[]>("list_rentals", { p_city: o.city ?? null, p_provider: o.provider ?? null });
-export const createRentalRequest = (i: { vehicle_id: string; customer_name: string; phone: string; start_date: string; end_date: string; with_driver: boolean }) =>
+export const createRentalRequest = (i: { vehicle_id: string; customer_name: string; phone: string; start_date: string; end_date: string; with_driver: boolean; client_key?: string }) =>
   rpc<RentalRequest>("create_rental_request", {
     p_vehicle: i.vehicle_id,
     p_name: i.customer_name,
@@ -270,6 +271,7 @@ export const createRentalRequest = (i: { vehicle_id: string; customer_name: stri
     p_start: i.start_date,
     p_end: i.end_date,
     p_with_driver: i.with_driver,
+    p_client_key: i.client_key ?? null,
   });
 export async function getRentalRequest(id: string): Promise<RentalRequest> {
   const r = await rpc<RentalRequest | null>("get_rental_request", { p_id: id });
@@ -299,6 +301,7 @@ export const createParcel = (input: {
   size: ParcelSize;
   notes?: string;
   photo: string | null;
+  client_key?: string;
 }) => rpc<ExpressParcel>("create_parcel", { x: { ...input, photo: undefined } });
 export async function getParcel(id: string): Promise<ExpressParcel> {
   const p = await rpc<ExpressParcel | null>("get_parcel", { p_id: id });
@@ -337,6 +340,7 @@ export const createTrip = (i: {
   passenger_phone?: string | null;
   notes?: string;
   rider_id?: string | null;
+  client_key?: string;
 }) =>
   rpc<CustomerBooking>("create_trip_quoted", {
     p_quote: i.quote_id,
@@ -348,6 +352,7 @@ export const createTrip = (i: {
     p_passenger_name: i.passenger_name ?? null,
     p_passenger_phone: i.passenger_phone ?? null,
     p_notes: i.notes ?? null,
+    p_client_key: i.client_key ?? null,
   });
 /** No rider online: leave one alert (1 hour). Returns available=true if one is already online. */
 export const requestRiderAlert = (lat: number, lng: number, vtype: string) =>
@@ -356,6 +361,17 @@ export const getTrip = (id: string) => rpc<CustomerBooking | null>("get_trip", {
 export const acceptTrip = (id: string) => rpc<boolean>("accept_trip", { p_id: id });
 export const declineTrip = (id: string) => rpc<void>("decline_trip", { p_id: id });
 export const setTripStatus = (id: string, status: string) => rpc<boolean>("set_trip_status", { p_id: id, p_status: status });
+export type StartTripResult = { ok: boolean; verified?: boolean; error?: "wrong_pin" | "pin_locked" | "not_allowed"; attempts_left?: number };
+/** Starts the trip with the passenger's 4-digit PIN, or without it (pin = null, the trip is flagged for review). */
+export const startTrip = (id: string, pin: string | null) => rpc<StartTripResult>("start_trip", { p_id: id, p_pin: pin });
+export type RiderStatement = {
+  balance_xaf: number;
+  limit_xaf: number;
+  commission_pct: number;
+  blocked: boolean;
+  entries: { at: string; kind: "commission" | "correction" | "payment"; ref_kind: string | null; ref_id: string | null; amount_xaf: number; reason: string | null }[];
+};
+export const getStatement = () => rpc<RiderStatement | null>("my_statement", { p_limit: 20 });
 export const incomingRequests = () => rpc<MockBooking[]>("incoming_requests");
 
 // ---------------------------------------------------------------- assistant

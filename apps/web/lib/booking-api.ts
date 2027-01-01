@@ -39,6 +39,8 @@ export type CreateBookingInput = {
   quote_id: string;
   /** Rider chosen by the customer, who gets the request first. */
   rider_id?: string | null;
+  /** Same key on a retry = the same booking (lib/request-key.ts). */
+  client_key?: string;
 };
 
 /** Creates a booking. Throws Error("queued") when offline (mock mode) — background sync sends it later. */
@@ -81,6 +83,12 @@ export async function setBookingStatus(bookingId: string, status: BookingStatus)
   if (!USE_MOCKS) return sb.setTripStatus(bookingId, status).catch(() => false);
   const r = await request<{ ok: boolean }>(`/api/mock/bookings/${bookingId}/status`, { method: "POST", json: { status } }).catch(() => ({ ok: false }));
   return r.ok;
+}
+
+/** Rider starts the trip: with the passenger's PIN, or null to start without it (flagged for review). */
+export async function startTrip(bookingId: string, pin: string | null): Promise<sb.StartTripResult> {
+  if (!USE_MOCKS) return sb.startTrip(bookingId, pin).catch(() => ({ ok: false }));
+  return { ok: await setBookingStatus(bookingId, "in_progress"), verified: false };
 }
 
 export async function getIncomingForProvider(providerId: string): Promise<Booking[]> {

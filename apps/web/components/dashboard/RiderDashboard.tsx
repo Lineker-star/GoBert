@@ -11,6 +11,7 @@ import {
   Banknote,
   CalendarDays,
   Flag,
+  KeyRound,
   MapPin,
   Navigation,
   Package,
@@ -24,7 +25,9 @@ import { useAuth } from "@/lib/auth";
 import { useAccount, usePolling } from "@/hooks/useAccount";
 import { useIncomingRequests } from "@/hooks/useIncomingRequests";
 import { useBooking } from "@/hooks/useBooking";
-import { acceptBooking, declineBooking, setBookingStatus, type Booking } from "@/lib/booking-api";
+import { acceptBooking, declineBooking, setBookingStatus, startTrip, type Booking } from "@/lib/booking-api";
+import { getStatement, type RiderStatement } from "@/lib/sb-api";
+import { USE_MOCKS } from "@/lib/api";
 import { acceptParcel, deliverParcel, getProviderBookings, getProviderParcels, pickupParcel, setOnline } from "@/lib/api";
 import { dayInDouala, formatDate, formatKm, formatXAF, todayISO, whatsappLink } from "@/lib/format";
 import { Alert, Badge, Button, Card, EmptyState, Input, PageLoader, RouteLine, STATUS_TONE, SectionTitle, Stat, cx } from "@/components/ui/primitives";
@@ -215,6 +218,10 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
     else setLostRace(true);
   };
 
+  const started = () => {
+    void refreshTrips();
+  };
+
   const advance = async (status: "arriving" | "in_progress" | "completed") => {
     if (!currentId) return;
     setBusy(true);
@@ -321,6 +328,7 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
       </div>
 
       <WeekEarnings week={stats.week} />
+      <RiderStatementCard />
 
       {/* Current trip */}
       {current && ACTIVE.includes(current.status) && (
@@ -362,11 +370,7 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
                 <MapPin className="w-5 h-5" /> {t("dashboard.rider.arrived")}
               </Button>
             )}
-            {current.status === "arriving" && (
-              <Button block size="lg" onClick={() => advance("in_progress")} loading={busy}>
-                <Play className="w-5 h-5" /> {t("dashboard.rider.start")}
-              </Button>
-            )}
+            {current.status === "arriving" && <StartWithPin bookingId={current.id} onStarted={started} />}
             {current.status === "in_progress" && (
               <Button block size="lg" variant="accent" onClick={() => advance("completed")} loading={busy}>
                 <Flag className="w-5 h-5" />
@@ -605,6 +609,129 @@ function WeekEarnings({ week }: { week: { day: string; earnings: number; trips: 
           </div>
         ))}
       </div>
+    </Card>
+  );
+}
+
+/** Start the trip with the passenger's 4-digit PIN. Starting without it stays possible (no phone,
+ * booked for someone else) but the trip is flagged for review. */
+function StartWithPin({ bookingId, onStarted }: { bookingId: string; onStarted: () => void }) {
+  const t = useTranslations();
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [askSkip, setAskSkip] = useState(false);
+
+  const go = async (code: string | null) => {
+    setBusy(true);
+    setError(null);
+    const r = await startTrip(bookingId, code);
+    setBusy(false);
+    if (r.ok) return onStarted();
+    if (r.error === "wrong_pin") setError(t("dashboard.rider.pin.wrong", { left: r.attempts_left ?? 0 }));
+    else if (r.error === "pin_locked") {
+      setLocked(true);
+      setError(t("dashboard.rider.pin.locked"));
+    } else setError(t("common.networkError"));
+  };
+
+  return (
+    <div className="space-y-3">
+      {!locked && (
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (/^\d{4}$/.test(pin)) void go(pin);
+          }}
+        >
+          <label className="sr-only" htmlFor="start-pin">
+            {t("dashboard.rider.pin.label")}
+          </label>
+          <Input
+            id="start-pin"
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder={t("dashboard.rider.pin.placeholder")}
+            className="!w-36 text-center font-mono text-xl tracking-[0.3em]"
+            aria-describedby="start-pin-hint"
+          />
+          <Button type="submit" size="lg" className="flex-1" loading={busy} disabled={pin.length !== 4}>
+            <Play className="w-5 h-5" /> {t("dashboard.rider.start")}
+          </Button>
+        </form>
+      )}
+      <p id="start-pin-hint" className="flex items-center gap-1.5 text-xs text-charcoal/60">
+        <KeyRound className="w-3.5 h-3.5" /> {t("dashboard.rider.pin.hint")}
+      </p>
+      {error && <Alert tone="red">{error}</Alert>}
+      {askSkip ? (
+        <div className="rounded-xl border border-grey p-3 text-sm">
+          <p>{t("dashboard.rider.pin.skipWarning")}</p>
+          <div className="mt-2 flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => setAskSkip(false)}>
+              {t("dashboard.rider.pin.back")}
+            </Button>
+            <Button size="sm" variant="accent" onClick={() => go(null)} loading={busy}>
+              {t("dashboard.rider.pin.skipConfirm")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="text-xs font-semibold text-charcoal/60 underline" onClick={() => setAskSkip(true)}>
+          {t("dashboard.rider.pin.skip")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** What the rider owes GoBert (commission on trips paid to them directly). Hidden while nothing is due. */
+function RiderStatementCard() {
+  const t = useTranslations();
+  const locale = useLocale();
+  const [s, setS] = useState<RiderStatement | null>(null);
+  useEffect(() => {
+    if (USE_MOCKS) return;
+    getStatement().then(setS).catch(() => setS(null));
+  }, []);
+  if (!s || (s.balance_xaf === 0 && Number(s.commission_pct) === 0 && s.entries.length === 0)) return null;
+  return (
+    <Card className="p-5">
+      <p className="text-sm font-bold">{t("dashboard.rider.statement.title")}</p>
+      <p className={cx("mt-1 text-2xl font-extrabold", s.balance_xaf > 0 ? "text-[#B25E0B]" : "text-green")}>
+        {formatXAF(Math.abs(s.balance_xaf), locale)}
+        <span className="ml-2 text-xs font-semibold text-charcoal/55">
+          {s.balance_xaf > 0 ? t("dashboard.rider.statement.owed") : t("dashboard.rider.statement.credit")}
+        </span>
+      </p>
+      <p className="mt-1 text-xs text-charcoal/60">
+        {t("dashboard.rider.statement.rule", { pct: Number(s.commission_pct), limit: formatXAF(s.limit_xaf, locale) })}
+      </p>
+      {s.blocked && (
+        <div className="mt-3">
+          <Alert tone="red">{t("dashboard.rider.statement.blocked")}</Alert>
+        </div>
+      )}
+      {s.entries.length > 0 && (
+        <ul className="mt-3 divide-y divide-grey/70 text-sm">
+          {s.entries.slice(0, 8).map((e, i) => (
+            <li key={i} className="flex justify-between gap-3 py-2">
+              <span className="min-w-0 truncate text-charcoal/70">
+                {formatDate(e.at, locale, true)} · {t(`dashboard.rider.statement.kind.${e.kind}`)}
+                {e.reason ? ` · ${e.reason}` : ""}
+              </span>
+              <span className={cx("font-semibold", e.amount_xaf > 0 ? "text-[#B25E0B]" : "text-green")}>
+                {e.amount_xaf > 0 ? "+" : "−"}
+                {formatXAF(Math.abs(e.amount_xaf), locale)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }

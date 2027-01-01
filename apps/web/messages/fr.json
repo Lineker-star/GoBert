@@ -55,7 +55,9 @@
       "media_rejected": "Vos nouvelles photos n'ont pas été acceptées. Motif : {reason}",
       "rider_available": "Un rider est maintenant en ligne près de vous. Vous pouvez réserver.",
       "sms_budget": "Alerte : la limite de {limit} SMS de connexion par jour est atteinte. Les envois reprennent à minuit.",
-      "provider_reverify": "Le compte de {name} est suspendu après {days} jours sans utilisation : vérifiez à nouveau sa pièce d'identité avant de le réactiver."
+      "provider_reverify": "Le compte de {name} est suspendu après {days} jours sans utilisation : vérifiez à nouveau sa pièce d'identité avant de le réactiver.",
+      "booking_cancelled_provider": "{provider} ne peut plus assurer votre course : elle est annulée. Réservez à nouveau, un autre rider la prendra.",
+      "parcel_cancelled_provider": "{provider} ne peut plus livrer votre colis : la demande est annulée. Vous pouvez l'envoyer à nouveau."
     }
   },
   "roles": {
@@ -610,7 +612,30 @@
       "gpsDenied": "Localisation bloquée : autorisez-la pour recevoir des courses proches.",
       "customerCancelled": "Le client a annulé la course. Vous pouvez recevoir de nouvelles demandes.",
       "directRequest": "Un client vous demande directement !",
-      "pickupAt": "Départ à {distance} de vous"
+      "pickupAt": "Départ à {distance} de vous",
+      "pin": {
+        "label": "Code de départ du passager",
+        "placeholder": "0000",
+        "hint": "Demandez au passager son code à 4 chiffres : il prouve que c'est la bonne personne.",
+        "wrong": "Code incorrect. Il reste {left} essai(s).",
+        "locked": "Trop d'essais : le code est bloqué pour cette course. Vous pouvez démarrer sans code.",
+        "skip": "Démarrer sans code",
+        "skipWarning": "Sans code, la course est signalée pour vérification et le passager ne pourra pas être invité à donner son avis. Continuer seulement si le passager n'a pas de téléphone.",
+        "skipConfirm": "Démarrer quand même",
+        "back": "Retour"
+      },
+      "statement": {
+        "title": "Commission GoBert",
+        "owed": "à régler",
+        "credit": "en votre faveur",
+        "rule": "Commission : {pct} %. Au-delà de {limit} dus, vous ne recevez plus de demandes jusqu'au paiement.",
+        "blocked": "Vous avez dépassé la limite : réglez votre solde auprès de GoBert pour recevoir à nouveau des demandes.",
+        "kind": {
+          "commission": "Commission",
+          "correction": "Correction",
+          "payment": "Paiement reçu"
+        }
+      }
     },
     "business": {
       "finishTitle": "Terminez l'inscription de votre entreprise",
@@ -798,7 +823,12 @@
     "tryAgain": "Réessayer",
     "signInToRate": "La notation des riders est réservée aux utilisateurs connectés. Connectez-vous — ce trajet reste dans votre historique.",
     "signInToRateCta": "Se connecter pour noter",
-    "lookingDirect": "{name} reçoit votre demande en premier. Sans réponse rapide, elle est proposée aux autres riders proches."
+    "lookingDirect": "{name} reçoit votre demande en premier. Sans réponse rapide, elle est proposée aux autres riders proches.",
+    "pin": {
+      "title": "Votre code de départ",
+      "hint": "Donnez-le au rider quand vous montez : il confirme que c'est le bon véhicule.",
+      "aria": "Code de départ : {pin}"
+    }
   },
   "rent": {
     "title": "Louer un véhicule",
@@ -1098,7 +1128,8 @@
     "outsideArea": "GoBert fonctionne uniquement au Cameroun. Choisissez un lieu au Cameroun.",
     "cityRequired": "Choisissez votre ville principale.",
     "pendingRequest": "Vous avez déjà des demandes en attente. Patientez ou annulez-en une.",
-    "phoneRequired": "Saisissez un numéro que le rider peut appeler (9 chiffres)."
+    "phoneRequired": "Saisissez un numéro que le rider peut appeler (9 chiffres).",
+    "tripInProgress": "Vous avez déjà une course en cours. Terminez-la avant d'en réserver une autre."
   },
   "push": {
     "title": "Notifications sur ce téléphone",
