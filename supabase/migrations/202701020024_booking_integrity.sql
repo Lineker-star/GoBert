@@ -2,11 +2,11 @@
 --   1. One active trip per rider and per customer, enforced by partial unique indexes (not only by
 --      checks in accept_trip, which a second code path could skip).
 --   2. A double tap or a network retry creates one booking / parcel / rental request: the apps send a
---      client key, and each customer's requests are serialised (this also closes the race on the
+--      client key, and each customers requests are serialised (this also closes the race on the
 --      "2 open requests" limit, P1-19).
 --   3. Rentals: an exclusion constraint (vehicle + period) refuses two confirmed rentals that overlap.
 --   4. Impossible changes: a trip can no longer be completed without being started.
---   5. Trip start PIN (optional, the owner's decision of 2 Jan 2027): the passenger sees 4 digits; the rider
+--   5. Trip start PIN (optional, the owners decision of 2 Jan 2027): the passenger sees 4 digits; the rider
 --      types them to start. Starting without it is allowed but flagged, and the passenger is not asked
 --      for a review. 5 wrong PINs lock the PIN for that trip.
 --   6. Fraud flags for review (never an automatic ban): impossible speed, rider accepting their own
@@ -15,7 +15,7 @@
 --      (the apps and the legal pages say so), so nothing changes there. The old create_trip(), which
 --      priced a client-given distance and is unused by the apps, is retired.
 --   8. Cash commission: a double-entry ledger (every transaction sums to zero, append-only), rate and
---      debt limit in finance_settings (0 % at launch, the owner's decision), rider statement, corrections
+--      debt limit in finance_settings (0 % at launch, the owners decision), rider statement, corrections
 --      and payments only by an admin with a reason (audited), a daily reconciliation.
 --   9. Unanswered requests: the search radius widens after 45 s and 90 s; pg_cron now expires them
 --      every minute (the job in 0001 was never scheduled because pg_cron was not installed).
@@ -237,7 +237,7 @@ begin
           (r ->> 'total_xaf')::bigint = 0 and (r ->> 'unbalanced_tx')::int = 0);
 end $$;
 
--- The rider's own statement: balance, limit and the last entries of their account.
+-- The riders own statement: balance, limit and the last entries of their account.
 create or replace function my_statement(p_limit integer default 50) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare pid uuid; s finance_settings; v_bal bigint;
@@ -495,7 +495,7 @@ begin
     return false;                                                       -- one active trip per rider / per customer
   end;
   insert into booking_events (booking_id, status, actor) values (p_id, 'accepted', p.id::text);
-  -- The customer's other open requests are no longer needed: the first rider to accept wins.
+  -- The customers other open requests are no longer needed: the first rider to accept wins.
   with other as (
     update bookings set status = 'cancelled', updated_at = now()
      where passenger_user = b.passenger_user and status = 'requested' and id <> p_id returning id)
@@ -877,5 +877,5 @@ grant execute on function admin_fraud_flags(text, integer) to authenticated;
 revoke execute on function admin_review_flag(uuid, text, text) from public, anon;
 grant execute on function admin_review_flag(uuid, text, text) to authenticated;
 
-comment on function start_trip(uuid, text) is 'Rider starts the trip with the passenger''s PIN (5 tries), or without it (flagged).';
+comment on function start_trip(uuid, text) is 'Rider starts the trip with the PIN of the passenger (5 tries), or without it (flagged).';
 comment on function finance_adjust(uuid, integer, text, text) is 'Admin only, with a reason: correction (+/-) or cash received from the rider. Audited.';
