@@ -51,6 +51,8 @@ select ok(not has_function_privilege('authenticated', 'release_provider_work(uui
 select ok(not has_table_privilege('authenticated', 'fraud_flags', 'select') and not has_table_privilege('authenticated', 'ledger_entries', 'select')
           and not has_table_privilege('authenticated', 'ledger_entries', 'insert') and not has_table_privilege('authenticated', 'finance_settings', 'update'),
   'flags, ledger and finance settings are not reachable through the API');
+select ok((select prosecdef from pg_proc where proname = 'ledger_balanced'),
+  'the balance check runs at commit with the right to read the ledger (the caller may not read it)');
 select is((select count(*)::int from cron.job where jobname in ('gobert-expire-trips', 'gobert-ledger-check')), 2,
   'unanswered requests expire every minute and the ledger is checked daily');
 

@@ -163,8 +163,10 @@ alter table ledger_entries enable row level security;
 revoke all on ledger_entries from anon, authenticated;
 comment on table ledger_entries is 'Double-entry, append-only. Account rider > 0 = the rider owes GoBert. Every tx_id sums to zero.';
 
+-- Security definer: the check runs at commit as the caller (a rider completing a trip), who may not
+-- read the ledger; it must still see every entry of the transaction.
 create or replace function ledger_balanced() returns trigger
-language plpgsql set search_path = public as $$
+language plpgsql security definer set search_path = public as $$
 begin
   if (select coalesce(sum(amount_xaf), 0) from ledger_entries where tx_id = new.tx_id) <> 0 then
     raise exception 'ledger transaction % does not balance', new.tx_id using errcode = '23514';
