@@ -18,7 +18,8 @@ for (const u of [API, DB]) {
 }
 
 const email = "lab-admin@example.test";
-const password = crypto.randomBytes(18).toString("base64url");
+// Random, plus one character of each kind the password policy asks for.
+const password = `${crypto.randomBytes(18).toString("base64url")}aA1`;
 async function auth(path, body, token = ANON, method = "POST") {
   const res = await fetch(`${API}/auth/v1/${path}`, {
     method,

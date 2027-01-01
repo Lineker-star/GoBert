@@ -223,7 +223,9 @@ check(FUNCS.length > 40, "catalogue: the function list was read", `${FUNCS.lengt
   for (const [who, token] of [["anon", ANON], ["B", TOK.B]]) {
     for (const n of names) {
       const r = await rpc(n, {}, token);
-      if (r.status !== 404) reachable.push(`${n} as ${who}: ${r.status} ${r.text.slice(0, 140)}`);
+      // 404: refused by api_throttle or unknown; 300 PGRST203: the API cannot pick among overloads, so nothing runs.
+      const blocked = r.status === 404 || (r.status === 300 && /PGRST203/.test(r.text));
+      if (!blocked) reachable.push(`${n} as ${who}: ${r.status} ${r.text.slice(0, 140)}`);
     }
   }
   const direct = await rpc("postgis_full_version", {}, ANON);
