@@ -49,6 +49,9 @@ begin
    where id in (select id from providers where kind = 'rider' order by display_name limit 3);
   update parcels set pickup = pickup || jsonb_build_object('label', payloads[2]), dropoff = dropoff || jsonb_build_object('label', payloads[3])
    where ctid in (select ctid from parcels order by created_at desc limit 5);
+  -- The newest accounts too: the users page lists them first.
+  update profiles set full_name = payloads[1 + (ascii(right(user_id::text, 1)) % 5)], created_at = now() + interval '1 hour'
+   where user_id in (select user_id from profiles where role = 'passenger' order by created_at desc limit 5);
   raise notice 'payloads planted in % text columns', n;
 end $$;
 

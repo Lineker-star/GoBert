@@ -223,12 +223,12 @@ check(FUNCS.length > 40, "catalogue: the function list was read", `${FUNCS.lengt
   for (const [who, token] of [["anon", ANON], ["B", TOK.B]]) {
     for (const n of names) {
       const r = await rpc(n, {}, token);
-      if (r.status !== 404) reachable.push(`${n} as ${who}: ${r.status}`);
+      if (r.status !== 404) reachable.push(`${n} as ${who}: ${r.status} ${r.text.slice(0, 140)}`);
     }
   }
   const direct = await rpc("postgis_full_version", {}, ANON);
   check(names.length > 100 && reachable.length === 0, "catalogue: no extension function answers through the API", `${names.length} names; ${reachable.slice(0, 5).join(", ")}`);
-  check(direct.status === 404 && !/POSTGIS=/.test(direct.text), "catalogue: postgis_full_version() is not reachable (no version disclosure)", `HTTP ${direct.status}`);
+  check(direct.status === 404 && !/POSTGIS=/.test(direct.text), "catalogue: postgis_full_version() is not reachable (no version disclosure)", `HTTP ${direct.status} ${direct.text.slice(0, 200)}`);
 }
 
 // A plausible value for each parameter, so that calls get past type checks and reach the logic.
