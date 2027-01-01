@@ -113,7 +113,7 @@ begin
               where n.nspname = 'public' and p.proname = v_fn) then
     raise sqlstate 'PGRST' using
       message = json_build_object('code', 'PGRST202', 'message', 'Could not find the function', 'details', null, 'hint', null)::text,
-      detail = json_build_object('status', 404, 'status_text', 'Not Found')::text;
+      detail = json_build_object('status', 404, 'status_text', 'Not Found', 'headers', json_build_object())::text;
   end if;
   select t.u, t.i into v_user, v_ip
     from (values ('quote_trip', 100, 600), ('estimate_trip', 100, 600), ('search_providers', 100, 600),
