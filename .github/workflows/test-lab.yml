@@ -5,6 +5,8 @@ name: test-lab
 on:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1" # Monday 03:17 UTC: the weekly attack run
 permissions:
   contents: read
 concurrency:
@@ -167,6 +169,25 @@ jobs:
         run: scripts/lab/auth-lab.sh flows
       - if: failure()
         run: tail -n 80 "$RUNNER_TEMP/fn.log" || true
+
+  # Phase 6: attacks every database function, table, storage bucket and Realtime channel of a local
+  # Supabase loaded with FAKE data (scripts/lab/api-attack.mjs). No outside call at all.
+  attack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned 2026-12-29)
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (pinned 2026-12-29)
+        with: { version: "${{ env.SUPABASE_CLI_VERSION }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (pinned 2026-12-29)
+        with: { node-version: 22 }
+      - run: scripts/lab/attack-lab.sh
+      - if: success() || failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
+        with:
+          name: attack-report
+          path: lab-out/
+          retention-days: 30
 
   e2e:
     runs-on: ubuntu-latest
