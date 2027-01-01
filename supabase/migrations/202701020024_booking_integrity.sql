@@ -121,11 +121,12 @@ $$;
 
 create or replace function flag_cancellations(p_user uuid, p_provider uuid) returns void
 language plpgsql security definer set search_path = public as $$
-declare n int;
+declare n int; v_max int := case when p_provider is null then 4 else 3 end;
 begin
   select count(*) into n from booking_events e join bookings b on b.id = e.booking_id
    where e.actor = p_user::text and e.status = 'cancelled' and e.created_at > now() - interval '24 hours' and b.accepted_at is not null;
-  if n >= case when p_provider is null then 4 else 3 end then
+  -- Riders: 3 cancellations after accepting in 24 h. Customers: 4.
+  if n >= v_max then
     perform raise_flag('repeated_cancellations', p_user, p_provider, null, jsonb_build_object('count_24h', n));
   end if;
 end $$;
