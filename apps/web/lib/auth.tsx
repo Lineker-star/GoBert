@@ -5,6 +5,7 @@ import { supabase } from "./supabase";
 import { ApiError, getUser, registerUser, updateUser } from "./api";
 import * as sb from "./sb-api";
 import { disablePush } from "./push";
+import { clearPrivateData } from "./private-data";
 import { captchaEnabled, getCaptchaToken } from "./captcha";
 import type { MockUser, UserRole } from "./mock-store";
 
@@ -311,12 +312,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfileMissing(false);
     if (USE_MOCKS) {
       writeStored(null);
+      await clearPrivateData();
       setSession(null);
       return;
     }
     // Before signing out (it needs the session); never blocks signing out for long.
     await Promise.race([disablePush().catch(() => undefined), new Promise((r) => setTimeout(r, 4000))]);
     await supabase.auth.signOut();
+    // A phone is often shared: nothing personal stays behind.
+    await clearPrivateData();
     setSession(null);
   }, []);
 
