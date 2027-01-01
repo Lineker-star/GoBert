@@ -100,7 +100,7 @@ jobs:
         with: { version: "${{ env.SUPABASE_CLI_VERSION }}" }
       - run: scripts/lab/guard.sh
       - name: Start an empty Supabase and apply every migration from zero
-        run: supabase db start
+        run: supabase db start --debug 2>&1 | grep -v "^\s*$" | tail -150; exit ${PIPESTATUS[0]}
       - name: pgTAP database tests
         run: supabase test db
       - name: End-to-end database checks (always rolled back)
