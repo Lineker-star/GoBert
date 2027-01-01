@@ -10,8 +10,11 @@ const dir = process.argv[2] ?? "zap-out";
 // a reviewer can check.
 const ACCEPTED_HIGH = [
   { plugin: "43", where: /^http:\/\/localhost:3000\/_next\/image\?/, reason: "Source Code Disclosure - File Inclusion on /_next/image: ZAP only compares the optimiser's error answers for url=/image and a random value. The optimiser serves images from the app's own public folder (no outside host in production builds) and never returns source files." },
+  { plugin: "40018", where: /\/rest\/v1\/rpc\/search_providers$/, params: ["p_offset", "p_limit"],
+    reason: "Boolean SQL injection guess on an integer parameter of search_providers(): the API casts the JSON value to integer before the function runs (a quoted string fails with 400), and the function builds no SQL text; ZAP compared error answers. Proven by the attack job check \"injection: ZAP's search_providers payloads are refused before the function runs\"." },
 ];
-const accepted = (r) => ACCEPTED_HIGH.find((a) => a.plugin === String(r.id) && r.uris.length > 0 && r.uris.every((u) => a.where.test(u)));
+const accepted = (r) => ACCEPTED_HIGH.find((a) => a.plugin === String(r.id) && r.uris.length > 0 && r.uris.every((u) => a.where.test(u))
+  && (!a.params || r.params.every((p) => a.params.includes(p))));
 
 const RISK = ["Informational", "Low", "Medium", "High"];
 const rows = [];
@@ -22,7 +25,7 @@ for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.star
   for (const site of j.site ?? []) {
     for (const a of site.alerts ?? []) {
       rows.push({ scan: f.replace(/\.json$/, ""), risk: Number(a.riskcode), name: a.name ?? a.alert, id: a.pluginid, n: a.instances?.length ?? Number(a.count ?? 0),
-                  example: a.instances?.[0]?.uri ?? "", uris: (a.instances ?? []).map((i) => i.uri ?? "") });
+                  example: a.instances?.[0]?.uri ?? "", uris: (a.instances ?? []).map((i) => i.uri ?? ""), params: (a.instances ?? []).map((i) => i.param ?? "") });
     }
   }
 }
