@@ -77,6 +77,7 @@ select is(sms_attempt('237690007099', 'x', '10.9.9.9') ->> 'reason', 'rate', 'th
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
 values ('00000000-0000-0000-0000-000000000000', '00000000-0000-4000-a000-000000006009', 'authenticated', 'authenticated', 'adm6@example.test', now(), now());
 insert into profiles (user_id, role, full_name) values ('00000000-0000-4000-a000-000000006009', 'admin', 'Test admin');
+insert into admin_roles (user_id, role) values ('00000000-0000-4000-a000-000000006009', 'super_admin');
 update private.sms_daily set sent = 200 where day = (now() at time zone 'Africa/Douala')::date;
 select is(sms_issue('h30', '+237690008001', 'mac', 'enc'), 'budget', 'past 200 texts today, the next one is refused');
 select is(sms_issue('h31', '+237690008002', 'mac', 'enc'), 'budget', 'and the one after');
@@ -89,7 +90,7 @@ select is((select sent from private.sms_daily where day = (now() at time zone 'A
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000006009","role":"authenticated","aal":"aal1"}', true);
 select throws_ok($$ select admin_sms_today() $$, '42501', null, 'an admin without 2FA cannot read the SMS counters');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000006009","role":"authenticated","aal":"aal2"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000006009","role":"authenticated","aal":"aal2","amr":[{"method":"totp","timestamp":9999999999}]}', true);
 select is((admin_sms_today() ->> 'budget')::int, 200, 'an admin with 2FA can');
 select ok(admin_sms_today()::text !~ '[0-9]{9}', 'and sees no phone number');
 reset role;

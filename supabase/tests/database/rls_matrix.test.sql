@@ -3,8 +3,8 @@
 -- with the public key, ignoring the website. Runs in the Test Lab with `supabase test db`.
 --
 -- The matrix: each caller must see exactly the rows the access rules allow (own rows, and other
--- people's rows never), and must not be able to insert, update or delete anything, except an admin
--- (role admin + 2FA session) on ai_settings, which the admin console writes directly.
+-- people's rows never), and must not be able to insert, update or delete anything (since Phase 8 the
+-- admin console changes AI settings through admin_set_ai only).
 begin;
 create extension if not exists pgtap with schema extensions;
 select * from no_plan();
@@ -29,7 +29,8 @@ insert into who (name, uid, pid, adm) values
 update who set claims = case
   when name = 'anon' then '{"role":"anon"}'::jsonb
   else jsonb_build_object('sub', uid, 'role', 'authenticated', 'aal', case when name = 'admin' then 'aal2' else 'aal1' end,
-                          'is_anonymous', name = 'guest') end;
+                          'is_anonymous', name = 'guest',
+                          'amr', case when name = 'admin' then jsonb_build_array(jsonb_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)) else '[]'::jsonb end) end;
 grant select on who to anon, authenticated;  -- the attack section below reads the callers' claims
 
 insert into auth.users (instance_id, id, aud, role, email, is_anonymous, created_at, updated_at)
@@ -43,6 +44,7 @@ select uid,
        case when name like 'rider%' then 'rider' when name = 'business' then 'business' end::provider_kind,
        'Test ' || name, '+2376000040' || right(uid::text, 2), name = 'blocked'
   from who where uid is not null and name not in ('guest', 'admin_no_2fa');
+insert into admin_roles (user_id, role) select user_id, 'super_admin' from profiles where role = 'admin' and full_name = 'Test admin';
 
 insert into providers (id, owner_user_id, profile_id, kind, display_name, verification_status, phone, whatsapp, accepts_direct_calls,
                        city_name, lat, lng, is_online, last_seen_at, services, service, vehicle, business)
@@ -120,6 +122,9 @@ insert into fraud_flags (kind, subject, provider_id) values ('pin_skipped', '000
 insert into ledger_entries (tx_id, account, provider_id, amount_xaf, kind)
 values ('00000000-0000-4000-a000-000000004901', 'rider', '00000000-0000-4000-a000-000000004104', 100, 'correction'),
        ('00000000-0000-4000-a000-000000004901', 'adjustment', '00000000-0000-4000-a000-000000004104', -100, 'correction');
+-- Phase 8 (0025): approvals and invitations are reached only through functions.
+insert into approval_requests (kind, payload, requested_by) values ('set_visibility', '{}', '00000000-0000-4000-a000-000000004009');
+insert into admin_invites (email, admin_role, invited_by) values ('new@example.test', 'support', '00000000-0000-4000-a000-000000004009');
 insert into finance_checks (entries, total_xaf, unbalanced_tx, ok) values (2, 0, 0, true);
 
 -- ------------------------------------------------------------------ the matrix: who may see which rows
@@ -130,8 +135,9 @@ insert into expect values
   ('guest_transfers', 'false'), ('push_subscriptions', 'false'), ('rate_limits', 'false'), ('rentals', 'false'),
   ('sos_alerts', 'false'), ('ratings', 'false'), ('vehicles', 'false'), ('services', 'false'),
   ('fraud_flags', 'false'), ('ledger_entries', 'false'), ('finance_settings', 'false'), ('finance_checks', 'false'),
+  ('approval_requests', 'false'), ('admin_invites', 'false'), ('admin_roles', 'false'), ('ai_settings', 'false'),
   ('ai_knowledge', 'true'), ('cities', 'true'), ('pricing_rules', 'true'),
-  ('ai_settings', ':adm'), ('audit_log', ':adm'), ('contact_reveals', ':adm'),
+  ('audit_log', ':adm'), ('contact_reveals', ':adm'),
   ('booking_offers', 'provider_id = :pid or :adm'),
   ('payout_requests', 'provider_id = :pid or :adm'),
   ('wallet_ledger', 'provider_id = :pid or :adm'),
@@ -194,7 +200,7 @@ begin
         format('sees %s rows, the rule allows %s%s', cardinality(act), cardinality(exp), coalesce(' (' || st || ')', '')));
 
       -- INSERT / UPDATE / DELETE as the caller; any change is rolled back at once.
-      allowed := w.adm and e.tbl = 'ai_settings';
+      allowed := false;
       foreach a in array array['insert', 'update', 'delete'] loop
         perform set_config('role', case when w.name = 'anon' then 'anon' else 'authenticated' end, true);
         begin
@@ -270,6 +276,9 @@ select is_empty($$ select 1 from profiles where user_id <> auth.uid() $$, 'custo
 select is_empty($$ select 1 from storage.objects where bucket_id = 'provider-docs' $$, 'customer B sees no identity document');
 select set_config('request.jwt.claims', (select claims::text from who where name = 'rider_pending'), true);
 select is((select count(*)::int from storage.objects where bucket_id = 'provider-docs'), 1, 'control: the owner does see their own document');
+select set_config('request.jwt.claims', (select claims::text from who where name = 'admin'), true);
+select is_empty($$ select 1 from storage.objects where bucket_id = 'provider-docs' $$,
+  'an admin cannot read identity documents directly (only a logged, watermarked view)');
 select set_config('request.jwt.claims', (select claims::text from who where name = 'customer_b'), true);
 select ok(get_public_provider('00000000-0000-4000-a000-000000004105') -> 'last_location' = 'null'::jsonb,
   'an offline rider''s last position is not shown');

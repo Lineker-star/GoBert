@@ -46,7 +46,8 @@ function totp(secretBase32, t = Date.now()) {
 const user = await auth("admin/users", { email, password, email_confirm: true }, SERVICE);
 execFileSync("psql", [DB, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-c",
   `insert into profiles (user_id, role, full_name, phone, email, language) values ('${user.id}', 'admin', 'Lab Admin', '+237699990001', '${email}', 'fr')
-   on conflict (user_id) do update set role = 'admin'`]);
+   on conflict (user_id) do update set role = 'admin';
+   insert into admin_roles (user_id, role) values ('${user.id}', 'super_admin') on conflict (user_id) do update set role = 'super_admin'`]);
 const first = await auth("token?grant_type=password", { email, password });
 const factor = await auth("factors", { factor_type: "totp", friendly_name: "lab" }, first.access_token);
 const challenge = await auth(`factors/${factor.id}/challenge`, {}, first.access_token);

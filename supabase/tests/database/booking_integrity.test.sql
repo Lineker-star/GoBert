@@ -14,6 +14,7 @@ select id, case when right(id::text, 2) in ('03', '04', '05', '07') then 'provid
        case when right(id::text, 2) in ('03', '04', '05') then 'rider' when right(id::text, 2) = '07' then 'business' end::provider_kind,
        'Test ' || right(id::text, 2), '+' || phone
   from auth.users where id::text like '00000000-0000-4000-a000-0000000090%';
+insert into admin_roles (user_id, role) values ('00000000-0000-4000-a000-000000009006', 'super_admin');
 insert into providers (id, owner_user_id, kind, display_name, verification_status, phone, city_name, vehicle, services, is_online, lat, lng, last_seen_at)
 select ('00000000-0000-4000-a000-0000000091' || x)::uuid, ('00000000-0000-4000-a000-0000000090' || x)::uuid,
        case when x = '07' then 'business' else 'rider' end::provider_kind, 'Rider ' || x, 'approved', '+2376900090' || x, 'Bertoua',
@@ -30,7 +31,7 @@ grant select, insert, update on ids to authenticated;
 
 create function pg_temp.act(x text, aal text default 'aal1') returns void language sql as $$
   select set_config('request.jwt.claims', jsonb_build_object('sub', '00000000-0000-4000-a000-0000000090' || x, 'role', 'authenticated',
-                    'aal', aal, 'is_anonymous', false)::text, true);
+                    'aal', aal, 'is_anonymous', false, 'amr', jsonb_build_array(jsonb_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
 $$;
 create function pg_temp.trip(k uuid default null, ph text default null, pay text default 'cash') returns uuid language sql as $$
   select (create_trip_quoted((select id from q), '{"lat":4.5776,"lng":13.6848,"label":"A"}', '{"lat":4.5895,"lng":13.6963,"label":"B"}',
@@ -312,7 +313,7 @@ select throws_ok($$ select finance_adjust('00000000-0000-4000-a000-000000009104'
   'with a reason');
 select throws_ok($$ select finance_adjust('00000000-0000-4000-a000-000000009104', -100, 'payment', 'cash at office') $$, '22023', null,
   'a payment received is positive');
-select ok(finance_adjust('00000000-0000-4000-a000-000000009104', 5000, 'correction', 'test debt over limit') > 1000,
+select ok((finance_adjust('00000000-0000-4000-a000-000000009104', 5000, 'correction', 'test debt over limit') ->> 'balance_xaf')::int > 1000,
   'a correction is posted and returns the new balance (now over the limit)');
 reset role;
 select is((select count(*)::int from audit_log where action in ('finance_correction', 'finance_settings')), 2, 'both finance actions are audited');
@@ -324,7 +325,7 @@ select is(accept_trip(pg_temp.id('t7')), false, 'over the debt limit, a rider ca
 select is(incoming_requests(), '[]'::jsonb, 'and receives no requests');
 select ok((my_statement() ->> 'blocked')::boolean, 'their statement says why');
 select pg_temp.act('06', 'aal2');
-select ok(finance_adjust('00000000-0000-4000-a000-000000009104', 6000, 'payment', 'cash paid at the office') <= 0, 'the rider pays');
+select ok((finance_adjust('00000000-0000-4000-a000-000000009104', 6000, 'payment', 'cash paid at the office') ->> 'balance_xaf')::int <= 0, 'the rider pays');
 select pg_temp.act('04');
 select is(accept_trip(pg_temp.id('t7')), true, 'and can work again');
 select is(start_trip(pg_temp.id('t7')) ->> 'ok', 'true', 'starts');

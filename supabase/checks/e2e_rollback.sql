@@ -28,6 +28,7 @@ begin
          ('00000000-0000-0000-0000-000000000000', b, 'authenticated', 'authenticated', 'e2e-b@gobert.test', null, false, now(), now()),
          ('00000000-0000-0000-0000-000000000000', a, 'authenticated', 'authenticated', 'e2e-a@gobert.test', null, false, now(), now());
   insert into profiles (user_id, role, full_name) values (a, 'admin', 'E2E Admin');
+  insert into admin_roles (user_id, role) values (a, 'super_admin');
   insert into storage.objects (bucket_id, name, owner)
   select 'public-media', u::text || '/' || f || '.jpg', u from unnest(array[r, b, c]) u, unnest(array['photo-1', 'photo-2', 'photo-3']) f;
 
@@ -97,7 +98,7 @@ begin
     fails := fails + 1; out := out || ' FAIL:admin-without-2fa';
   exception when others then n := n + 1;
   end;
-  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
   begin
     perform admin_decide(rp, 'reject', '');
     fails := fails + 1; out := out || ' FAIL:reject-without-reason';
@@ -111,10 +112,10 @@ begin
   n := n + 1; if not coalesce((j ->> 'photo' = r::text || '/photo-1.jpg' and j -> 'pending_media' ->> 'photo' = r::text || '/photo-3.jpg'), false) then fails := fails + 1; out := out || ' FAIL:media-held'; end if;
   n := n + 1; if not coalesce((can_upload_media(r::text || '/abc-1.jpg') and not can_upload_media(b::text || '/abc-1.jpg') and not can_upload_media(r::text || '/x.svg')), false) then fails := fails + 1; out := out || ' FAIL:upload-rule'; end if;
   n := n + 1; if not coalesce((media_in_use(r::text || '/photo-1-thumb.jpg') and not media_in_use(r::text || '/none.jpg')), false) then fails := fails + 1; out := out || ' FAIL:in-use'; end if;
-  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', g, 'role', 'authenticated', 'is_anonymous', true)::text, true);
   n := n + 1; if not coalesce((get_public_provider(rp) ->> 'photo' = r::text || '/photo-1.jpg' and get_public_provider(rp) -> 'pending_media' = 'null'::jsonb), false) then fails := fails + 1; out := out || ' FAIL:public-keeps-old-photo'; end if;
-  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
   perform admin_update_provider(rp, jsonb_build_object('kind', 'rider', 'full_name', 'E2E Rider', 'phone', '+237690990001', 'city', 'Bertoua', 'vehicle_type', 'moto',
      'brand', 'Sanya', 'model', 'SY125', 'plate', 'ES 990 E2', 'bio', 'ok', 'services', '[{"type":"moto","title_fr":"moto","title_en":"moto","base_price_xaf":300,"zones":[]}]'::jsonb));
   n := n + 1; if (get_public_provider(rp) -> 'pending_media') = 'null'::jsonb then fails := fails + 1; out := out || ' FAIL:admin-edit-drops-pending'; end if;
@@ -225,7 +226,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', r2, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
   n := n + 1; if not coalesce((not rate_transaction('trip', trip, 1, 'x')), false) then fails := fails + 1; out := out || ' FAIL:stranger-rates'; end if;
   begin perform admin_reviews(); fails := fails + 1; out := out || ' FAIL:admin-reviews-closed'; exception when others then n := n + 1; end;
-  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
   select (e ->> 'id')::uuid into rev from jsonb_array_elements(admin_reviews()) e where (e ->> 'provider_id')::uuid = rp;
   ok := admin_hide_review(rev, true, 'test');
   n := n + 1; if not coalesce((ok and (provider_reviews(rp) ->> 'total')::int = 0 and (get_public_provider(rp) ->> 'rating_count')::int = 0), false) then fails := fails + 1; out := out || ' FAIL:review-hide'; end if;
@@ -262,7 +263,7 @@ begin
   j := submit_application(); bp := (j ->> 'id')::uuid;
   perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
   n := n + 1; if exists (select 1 from jsonb_array_elements(list_rentals()) e where (e ->> 'provider_id')::uuid = bp) then fails := fails + 1; out := out || ' FAIL:fleet-visible-pending'; end if;
-  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
   perform admin_decide(bp, 'approve', null);
   perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
   select (e ->> 'id')::uuid into veh from jsonb_array_elements(list_rentals()) e where (e ->> 'provider_id')::uuid = bp;
@@ -329,7 +330,7 @@ begin
   end;
   begin perform check_rate('x', 1, interval '1 hour'); fails := fails + 1; out := out || ' FAIL:internal-function-open'; exception when others then n := n + 1; end;
   begin perform admin_save_city('Testville', 'Centre', 4, 11, 5, 3, true); fails := fails + 1; out := out || ' FAIL:city-edit-open'; exception when others then n := n + 1; end;
-  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
   ok := admin_save_city('Testville', 'Centre', 4, 11, 5, 3, true);
   n := n + 1; if not coalesce((ok and list_cities()::text like '%Testville%'), false) then fails := fails + 1; out := out || ' FAIL:admin-add-city'; end if;
   ok := admin_save_city('Testville', 'Centre', 4, 11, 5, 3, false);
@@ -342,7 +343,7 @@ begin
   end;
 
   -- ================================================================ blocked accounts
-  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
   perform admin_block_user(c, true, 'e2e');
   perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
   begin
