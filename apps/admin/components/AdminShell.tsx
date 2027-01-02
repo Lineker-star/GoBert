@@ -4,16 +4,18 @@ import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { Activity, Bot, LayoutDashboard, LogOut, Menu, ShieldCheck, Users, X, UserPlus, Banknote, ScrollText, MapPinned, Star, Flag, Wallet, CheckCheck, UserCog, KeyRound } from "lucide-react";
+import { Activity, Bot, LayoutDashboard, LogOut, Menu, ShieldCheck, Users, X, UserPlus, Banknote, ScrollText, MapPinned, Star, Flag, Wallet, CheckCheck, UserCog, KeyRound, SlidersHorizontal, Siren } from "lucide-react";
 import { checkAdminSession, adminSignOut, useAdmin } from "@/lib/supabase";
 import { getCounts } from "@/lib/admin-api";
 import { canOpen, ROLE_LABEL } from "@/lib/roles";
 import ReauthDialog from "./ReauthDialog";
+import SosAlarm from "./SosAlarm";
 import { cx } from "./ui";
 
 const NAV = [
   { href: "/overview", label: "Vue d'ensemble", Icon: LayoutDashboard },
-  { href: "/providers", label: "Vérifications", Icon: ShieldCheck, badge: true },
+  { href: "/incidents", label: "Incidents et SOS", Icon: Siren, badge: "incidents" as const },
+  { href: "/providers", label: "Vérifications", Icon: ShieldCheck, badge: "pending" as const },
   { href: "/providers/new", label: "Créer un prestataire", Icon: UserPlus },
   { href: "/users", label: "Utilisateurs", Icon: Users },
   { href: "/activity", label: "Activité", Icon: Activity },
@@ -25,6 +27,7 @@ const NAV = [
   { href: "/finance", label: "Finance", Icon: Wallet },
   { href: "/audit", label: "Journal d'audit", Icon: ScrollText },
   { href: "/ai", label: "Assistant IA", Icon: Bot },
+  { href: "/system", label: "Système", Icon: SlidersHorizontal },
   { href: "/admins", label: "Administrateurs", Icon: UserCog },
   { href: "/account", label: "Mon compte", Icon: KeyRound },
 ];
@@ -34,6 +37,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const pathname = usePathname() ?? "";
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [pending, setPending] = useState(0);
+  const [incidents, setIncidents] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const me = useAdmin();
   const role = me?.role ?? null;
@@ -114,7 +118,11 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           >
             <Icon className="w-4 h-4" />
             <span className="flex-1">{label}</span>
-            {badge && pending > 0 && <span className="rounded-full bg-orange px-2 py-0.5 text-[11px] font-bold text-white">{pending}</span>}
+            {badge && (badge === "pending" ? pending : incidents) > 0 && (
+              <span className={cx("rounded-full px-2 py-0.5 text-[11px] font-bold text-white", badge === "pending" ? "bg-orange" : "bg-red-600")}>
+                {badge === "pending" ? pending : incidents}
+              </span>
+            )}
           </Link>
         );
       })}
@@ -158,6 +166,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       )}
 
       <main className="flex-1 min-w-0 p-4 sm:p-8">
+        <SosAlarm canHandle={canOpen(role, "/incidents")} onCount={setIncidents} />
         {canOpen(role, pathname) ? (
           children
         ) : (

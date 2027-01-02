@@ -96,3 +96,18 @@ export async function getIncomingForProvider(providerId: string): Promise<Bookin
   return request<Booking[]>(`/api/mock/providers/${providerId}/incoming`).catch(() => []);
 }
 
+
+// ---------------------------------------------------------------- safety
+export type { IncidentKind } from "./sb-api";
+
+/** Tell GoBert about a problem on a trip the caller took part in. */
+export async function reportIncident(bookingId: string, kind: sb.IncidentKind, description: string): Promise<void> {
+  if (USE_MOCKS) return;
+  await sb.reportIncident(bookingId, kind, description);
+}
+
+/** Alert GoBert's team during a trip, with the position when the phone gives it. */
+export async function raiseSos(bookingId: string, at: LatLng | null): Promise<void> {
+  if (USE_MOCKS) return;
+  await sb.raiseSos(bookingId, at);
+}

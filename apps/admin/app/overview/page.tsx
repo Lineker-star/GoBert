@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Banknote, Bike, Building2, CalendarDays, KeyRound, Package, ShieldCheck, Users } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
 import { Card, PageTitle, StatusBadge, dt, fcfa } from "@/components/ui";
-import { getOverview, getQueue, getStats, type DayStat, type Overview, type Provider } from "@/lib/admin-api";
+import { getLive, getOverview, getQueue, getStats, type DayStat, type Live, type Overview, type Provider } from "@/lib/admin-api";
 import TrendChart from "@/components/TrendChart";
 import { useAdmin } from "@/lib/supabase";
 import ExportButton from "@/components/ExportButton";
@@ -14,6 +14,7 @@ const DECISION_STATUS: Record<string, string> = { approve: "approved", reject: "
 
 function OverviewPage() {
   const [data, setData] = useState<Overview | null>(null);
+  const [live, setLive] = useState<Live | null>(null);
   const [queue, setQueue] = useState<Provider[]>([]);
   const [days, setDays] = useState(14);
   // The verification queue is for support and verifiers (admin_queue); finance does not see it.
@@ -35,6 +36,7 @@ function OverviewPage() {
   useEffect(() => {
     const load = () => {
       getOverview().then(setData);
+      getLive().then(setLive);
       if (seesQueue) getQueue("pending").then(setQueue);
     };
     load();
@@ -54,9 +56,54 @@ function OverviewPage() {
     { label: "Colis en cours", value: o?.parcels_open ?? "—", Icon: Package, tone: "bg-orange/15 text-[#B25E0B]", href: "/activity?tab=parcels" },
   ];
 
+  const wait = live?.avg_wait_s_24h;
+  const liveTiles = [
+    { label: "Riders en ligne", value: live?.online_riders ?? "—", href: "/providers?kind=rider" },
+    { label: "Demandes ouvertes", value: live?.open_requests ?? "—", href: "/activity", alert: (live?.open_requests ?? 0) > 0 },
+    { label: "Courses en cours", value: live?.active_trips ?? "—", href: "/activity" },
+    {
+      label: "Sans réponse (24 h)",
+      value: live ? (live.unanswered_rate_24h === null ? "—" : `${live.unanswered_rate_24h} %`) : "—",
+      sub: live ? `${live.unanswered_24h} sur ${live.requests_24h}` : "",
+      href: "/activity",
+      alert: (live?.unanswered_rate_24h ?? 0) >= 20,
+    },
+    { label: "Attente moyenne (24 h)", value: wait == null ? "—" : wait < 60 ? `${wait} s` : `${Math.round(wait / 60)} min`, href: "/activity" },
+    { label: "Revenu du jour", value: live ? fcfa(live.revenue_today_xaf) : "—", sub: live ? `${live.completed_today} course(s) terminée(s)` : "", href: "/activity" },
+    { label: "Dossiers à vérifier", value: live?.pending_verifications ?? "—", href: "/providers?status=pending", alert: (live?.pending_verifications ?? 0) > 0 },
+    { label: "Signalements ouverts", value: live?.open_flags ?? "—", href: "/flags", alert: (live?.open_flags ?? 0) > 0 },
+    {
+      label: "Incidents ouverts",
+      value: live?.open_incidents ?? "—",
+      sub: live?.open_sos ? `dont ${live.open_sos} SOS` : "",
+      href: "/incidents",
+      alert: (live?.open_incidents ?? 0) > 0,
+    },
+  ];
+
   return (
     <AdminShell>
       <PageTitle title="Vue d'ensemble" subtitle="Activité de la plateforme en temps réel (rafraîchie toutes les 15 s)." />
+
+      <Card className="mb-6 p-4">
+        <div className="mb-3 flex items-center gap-2">
+          <span className="relative flex h-2.5 w-2.5">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green opacity-60" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-green" />
+          </span>
+          <h2 className="text-sm font-bold">En direct</h2>
+          <span className="text-xs text-charcoal/45">{live ? `mis à jour à ${new Date(live.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "chargement…"}</span>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-9">
+          {liveTiles.map((t) => (
+            <Link key={t.label} href={t.href} className={`rounded-xl px-3 py-2 transition hover:bg-ivory ${t.alert ? "bg-orange/10" : ""}`}>
+              <p className="text-xl font-extrabold">{t.value}</p>
+              <p className="text-xs text-charcoal/55">{t.label}</p>
+              {t.sub && <p className="text-[11px] text-charcoal/40">{t.sub}</p>}
+            </Link>
+          ))}
+        </div>
+      </Card>
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {tiles.map(({ label, value, Icon, tone, href }) => (

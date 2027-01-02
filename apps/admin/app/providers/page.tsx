@@ -2,14 +2,14 @@
 import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, ImageIcon, Search } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, ImageIcon, Search } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
 import { ProviderAvatar } from "@/components/Photos";
 import { CityFilter } from "@/components/CityFilter";
 import { Card, PageTitle, Pill, SERVICE_LABEL, StatusBadge, VEHICLE_LABEL, BUSINESS_LABEL, STATUS_LABEL, KIND_LABEL, dt } from "@/components/ui";
 import ExportButton from "@/components/ExportButton";
 import { DemoBadge, VisibilityBadge, VisibilityButton, canToggle, isShown } from "@/components/Visibility";
-import { getQueue, type Provider } from "@/lib/admin-api";
+import { getExpiringDocuments, getQueue, type ExpiringDoc, type Provider } from "@/lib/admin-api";
 
 const STATUSES = [
   { key: "", label: "Tous" },
@@ -121,6 +121,8 @@ function ProvidersPage() {
           />
         }
       />
+
+      <ExpiringDocs />
 
       {message && (
         <p role="status" className={`mb-4 rounded-xl px-4 py-3 text-sm font-semibold ${message.ok ? "bg-green/10 text-green" : "bg-red-50 text-red-600"}`}>
@@ -268,6 +270,44 @@ function ProvidersPage() {
         </div>
       </Card>
     </AdminShell>
+  );
+}
+
+
+/** Documents whose expiry date (entered by a verifier) is within 30 days or already passed. */
+function ExpiringDocs() {
+  const [docs, setDocs] = useState<ExpiringDoc[] | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    void getExpiringDocuments(30).then(setDocs);
+  }, []);
+  if (!docs || docs.length === 0) return null;
+  const expired = docs.filter((d) => d.expired).length;
+  return (
+    <Card className="mb-4 border-orange/40 bg-orange/5">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-bold">
+        <AlertTriangle className="h-4 w-4 text-orange" />
+        {docs.length} document(s) expirent dans 30 jours{expired ? ` — dont ${expired} déjà expiré(s)` : ""}
+        <ChevronDown className={`ml-auto h-4 w-4 transition ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <ul className="divide-y divide-grey/70 border-t border-grey/70 text-sm">
+          {docs.map((d) => (
+            <li key={d.document} className="flex flex-wrap items-center gap-3 px-4 py-2">
+              <span className={`rounded-lg px-2 py-0.5 text-xs font-bold ${d.expired ? "bg-red-50 text-red-600" : "bg-orange/15 text-[#B25E0B]"}`}>
+                {d.expired ? "Expiré" : "Expire"} le {d.expires_on}
+              </span>
+              <span className="text-charcoal/60">{d.doc_type}</span>
+              <Link href={`/providers/${d.provider_id}`} className="font-semibold text-green hover:underline">
+                {d.name}
+              </Link>
+              <StatusBadge status={d.status} />
+              <span className="text-xs text-charcoal/45">{d.city}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 

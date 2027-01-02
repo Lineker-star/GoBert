@@ -10,6 +10,7 @@ import { Alert, Avatar, Badge, Button, Card, Input, PageLoader, RouteLine, STATU
 import { ServiceIcon } from "@/components/ui/brand";
 import { Gallery, Rating } from "@/components/ui/photos";
 import { RateCard } from "@/components/reviews/Reviews";
+import { ReportProblem, SosButton } from "@/components/booking/SafetyActions";
 import { useAuth } from "@/lib/auth";
 import { useBooking } from "@/hooks/useBooking";
 import { createBooking, setBookingStatus, type LatLngLabel, type PaymentMethod } from "@/lib/booking-api";
@@ -429,16 +430,14 @@ export default function BookingPage() {
               >
                 <Share2 className="w-4 h-4" /> {t("booking.shareTrip")}
               </Button>
-              {booking.status !== "in_progress" ? (
+              {booking.status !== "in_progress" && (
                 <Button variant="danger" onClick={cancel} loading={cancelling}>
                   {t("booking.cancel")}
                 </Button>
-              ) : (
-                <Button variant="outline" href="tel:117">
-                  SOS 117
-                </Button>
               )}
             </div>
+            <SosButton bookingId={booking.id} className="mt-3" />
+            <ReportProblem bookingId={booking.id} className="mt-2 w-full" />
           </div>
         )}
 
@@ -454,6 +453,7 @@ export default function BookingPage() {
             {booking.provider && (
               <RateCard kind="trip" id={booking.id} name={booking.provider.display_name} rating={booking.rating} next={`/booking?id=${booking.id}`} className="mt-6 w-full" />
             )}
+            <ReportProblem bookingId={booking.id} className="mt-4 w-full text-left" />
             <div className="mt-6 grid w-full grid-cols-2 gap-2">
               <Button variant="outline" onClick={rebook}>
                 {t("booking.bookAgain")}

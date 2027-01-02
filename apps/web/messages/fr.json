@@ -57,7 +57,10 @@
       "sms_budget": "Alerte : la limite de {limit} SMS de connexion par jour est atteinte. Les envois reprennent à minuit.",
       "provider_reverify": "Le compte de {name} est suspendu après {days} jours sans utilisation : vérifiez à nouveau sa pièce d'identité avant de le réactiver.",
       "booking_cancelled_provider": "{provider} ne peut plus assurer votre course : elle est annulée. Réservez à nouveau, un autre rider la prendra.",
-      "parcel_cancelled_provider": "{provider} ne peut plus livrer votre colis : la demande est annulée. Vous pouvez l'envoyer à nouveau."
+      "parcel_cancelled_provider": "{provider} ne peut plus livrer votre colis : la demande est annulée. Vous pouvez l'envoyer à nouveau.",
+      "incident_received": "Votre signalement {ref} est bien reçu. L’équipe GoBert s’en occupe.",
+      "incident_resolved": "Votre signalement {ref} est traité : {resolution}",
+      "sos_alert": "🚨 Alerte SOS {ref} : ouvrez la console GoBert tout de suite."
     }
   },
   "roles": {
@@ -1129,7 +1132,8 @@
     "cityRequired": "Choisissez votre ville principale.",
     "pendingRequest": "Vous avez déjà des demandes en attente. Patientez ou annulez-en une.",
     "phoneRequired": "Saisissez un numéro que le rider peut appeler (9 chiffres).",
-    "tripInProgress": "Vous avez déjà une course en cours. Terminez-la avant d'en réserver une autre."
+    "tripInProgress": "Vous avez déjà une course en cours. Terminez-la avant d'en réserver une autre.",
+    "servicePaused": "Ce service est en pause pour le moment. Réessayez un peu plus tard."
   },
   "push": {
     "title": "Notifications sur ce téléphone",
@@ -1157,6 +1161,28 @@
       "rounding": "Arrondi",
       "minimum": "Complément tarif minimum",
       "total": "Total"
+    }
+  },
+  "maintenance": {
+    "label": "Information"
+  },
+  "safety": {
+    "sos": "SOS : alerter GoBert et appeler le 117",
+    "sosHint": "Prévient l’équipe GoBert avec votre position, puis appelle la police (117).",
+    "sosSent": "Alerte envoyée à l’équipe GoBert.",
+    "sosFailed": "L’alerte n’a pas pu partir : l’appel au 117 s’ouvre quand même.",
+    "report": "Signaler un problème",
+    "kindLabel": "Type de problème",
+    "describe": "Décrivez ce qui s’est passé (10 caractères minimum)",
+    "send": "Envoyer",
+    "cancel": "Annuler",
+    "reported": "Merci, votre signalement est envoyé. L’équipe GoBert vous répondra dans l’application.",
+    "kind": {
+      "dispute": "Litige sur le prix ou le trajet",
+      "safety": "Comportement dangereux",
+      "lost_item": "Objet perdu",
+      "accident": "Accident",
+      "other": "Autre"
     }
   }
 }

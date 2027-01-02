@@ -2,7 +2,7 @@
 import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Ban, Check, FileText, Loader2, Lock, MessageCircle, Pencil, Phone, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Ban, Check, FileText, Loader2, Lock, MessageCircle, MessageSquare, Pencil, Phone, ShieldCheck, X } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
 import {
   BUSINESS_LABEL,
@@ -19,7 +19,20 @@ import {
 import Link from "next/link";
 import { Photo, PhotosCard, ProviderAvatar } from "@/components/Photos";
 import { DemoBadge, VisibilityBadge, VisibilityButton, canToggle, isShown } from "@/components/Visibility";
-import { decide, getProviderDetail, openDocument, type Decision, type Doc, type ProviderDetail } from "@/lib/admin-api";
+import {
+  checkDocument,
+  decide,
+  getDuplicates,
+  getProviderDetail,
+  getSmsOutbox,
+  openDocument,
+  type Decision,
+  type Doc,
+  type Duplicate,
+  type OutboxSms,
+  type ProviderDetail,
+} from "@/lib/admin-api";
+import { REASON_TEMPLATES } from "@/lib/reason-templates";
 import { allowedDecisions, CAN } from "@/lib/roles";
 import { useAdmin } from "@/lib/supabase";
 
@@ -64,13 +77,19 @@ function ProviderDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ src: string; label: string } | null>(null);
+  const [dups, setDups] = useState<Duplicate[] | null>(null);
+  const [sms, setSms] = useState<OutboxSms[] | null>(null);
   const role = useAdmin()?.role ?? null;
   const closePreview = () => {
     if (preview?.src.startsWith("blob:")) URL.revokeObjectURL(preview.src); // the copy disappears with the viewer
     setPreview(null);
   };
 
-  const load = useCallback(() => getProviderDetail(id).then((d) => setDetail(d)), [id]);
+  const load = useCallback(() => {
+    void getDuplicates(id).then(setDups);
+    void getSmsOutbox(id).then(setSms);
+    return getProviderDetail(id).then((d) => setDetail(d));
+  }, [id]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -259,7 +278,7 @@ function ProviderDetailPage() {
             {documents.length === 0 ? (
               <p className="text-sm text-charcoal/50">{p.is_demo ? "Profil de démonstration — pas de documents." : "Aucun document fourni."}</p>
             ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 {documents.map((d) => (
                   <DocThumb
                     key={d.id}
@@ -268,14 +287,23 @@ function ProviderDetailPage() {
                     onOpen={async () => {
                       setError(null);
                       const r = await openDocument(p.id, d);
-                      if (r.url) setPreview({ src: r.url, label: DOC_LABEL[d.type] ?? d.type });
-                      else setError(r.error ?? "Impossible d'ouvrir le document.");
+                      if (r.url) {
+                        if (preview?.src.startsWith("blob:")) URL.revokeObjectURL(preview.src);
+                        setPreview({ src: r.url, label: DOC_LABEL[d.type] ?? d.type });
+                      } else setError(r.error ?? "Impossible d'ouvrir le document.");
+                    }}
+                    onChecked={(text, ok) => {
+                      setFlash(ok ? text : null);
+                      setError(ok ? null : text);
+                      if (ok) void load();
                     }}
                   />
                 ))}
               </div>
             )}
           </Card>
+
+          <DuplicatesCard dups={dups} />
 
           {p.kind === "business" && (
             <Card className="p-5">
@@ -304,9 +332,21 @@ function ProviderDetailPage() {
           )}
         </div>
 
-        {/* Decision panel */}
-        <div className="space-y-6">
-          <Card className="p-5 xl:sticky xl:top-6">
+        {/* Decision panel, with the document being checked right above it */}
+        <div className="space-y-6 xl:sticky xl:top-6 xl:self-start">
+          {preview?.src.startsWith("blob:") && (
+            <Card className="overflow-hidden" >
+              <div className="flex items-center justify-between gap-2 border-b border-grey px-4 py-2">
+                <p className="text-sm font-bold">{preview.label}</p>
+                <button onClick={closePreview} aria-label="Fermer le document" className="rounded-full p-1 text-charcoal/50 hover:bg-charcoal/5">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <iframe src={preview.src} title={preview.label} className="h-[55vh] w-full bg-white" />
+              <p className="px-4 py-2 text-[11px] text-charcoal/50">Copie marquée à votre nom, consultation journalisée. Ne pas copier ni partager.</p>
+            </Card>
+          )}
+          <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-bold">
               <ShieldCheck className="w-5 h-5 text-green" /> Contrôle & décision
             </h2>
@@ -323,12 +363,29 @@ function ProviderDetailPage() {
                 </label>
               ))}
             </div>
+            <select
+              value=""
+              onChange={(e) => {
+                const t = REASON_TEMPLATES.find((x) => x.id === e.target.value);
+                if (t) setReason(detail.owner_language === "en" ? t.en : t.fr);
+              }}
+              aria-label="Motifs types"
+              className="mt-4 h-10 w-full rounded-xl border border-grey bg-white px-3 text-sm text-charcoal/70"
+            >
+              <option value="">Motif type ({detail.owner_language === "en" ? "anglais" : "français"}, langue du demandeur)…</option>
+              {REASON_TEMPLATES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
             <textarea
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Motif / message au demandeur (obligatoire sauf pour approuver)"
               rows={3}
-              className="mt-4 w-full rounded-xl border border-grey p-3 text-sm focus:outline-none focus:border-green"
+              maxLength={300}
+              className="mt-2 w-full rounded-xl border border-grey p-3 text-sm focus:outline-none focus:border-green"
             />
             {error && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
             {!CAN.decide(role) ? (
@@ -343,8 +400,12 @@ function ProviderDetailPage() {
                 })}
               </div>
             )}
-            <p className="mt-3 text-xs text-charcoal/50">Chaque décision est journalisée et notifiée au demandeur. Une suspension masque immédiatement le prestataire.</p>
+            <p className="mt-3 text-xs text-charcoal/50">
+              Chaque décision est journalisée et envoyée au demandeur par SMS et dans l&apos;application, avec le motif. Une suspension masque immédiatement le prestataire.
+            </p>
           </Card>
+
+          <SmsCard sms={sms} hasAccount={!seeded} />
 
           <Card className="p-5">
             <h2 className="mb-3 font-bold">Historique</h2>
@@ -383,7 +444,7 @@ function ProviderDetailPage() {
         </div>
       </div>
 
-      {preview && (
+      {preview && !preview.src.startsWith("blob:") && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={closePreview} role="dialog" aria-label={preview.label}>
           <div className={cx("max-h-full", preview.src.startsWith("blob:") ? "w-full max-w-4xl" : "max-w-3xl")} onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between text-white">
@@ -412,28 +473,126 @@ function ProviderDetailPage() {
  * Identity documents are opened one at a time, on request: each view is checked and logged by the
  * database and shown as a copy stamped with the admin's name (no thumbnails, which would count as views).
  */
-function DocThumb({ doc, allowed, onOpen }: { doc: Doc; allowed: boolean; onOpen: () => Promise<void> }) {
+function DocThumb({
+  doc,
+  allowed,
+  onOpen,
+  onChecked,
+}: {
+  doc: Doc;
+  allowed: boolean;
+  onOpen: () => Promise<void>;
+  onChecked: (text: string, ok: boolean) => void;
+}) {
   const [busy, setBusy] = useState(false);
+  const [number, setNumber] = useState(doc.doc_number ?? "");
+  const [expires, setExpires] = useState(doc.expires_on ?? "");
+  const [saving, setSaving] = useState(false);
   const label = DOC_LABEL[doc.type] ?? doc.type;
+  const dirty = number !== (doc.doc_number ?? "") || expires !== (doc.expires_on ?? "");
+  const save = async () => {
+    setSaving(true);
+    const r = await checkDocument(doc.id, number, expires || null);
+    setSaving(false);
+    onChecked(r.ok ? `${label} : numéro et date enregistrés.` : r.error ?? "Erreur", r.ok);
+  };
   return (
-    <button
-      onClick={async () => {
-        setBusy(true);
-        await onOpen();
-        setBusy(false);
-      }}
-      disabled={!allowed || busy}
-      title={allowed ? "Ouvrir (copie marquée à votre nom)" : "Réservé aux vérificateurs"}
-      className="group overflow-hidden rounded-xl border border-grey text-left hover:border-green/40 disabled:opacity-60"
-    >
-      <span className="flex h-28 w-full flex-col items-center justify-center gap-1 bg-ivory text-xs text-charcoal/55">
-        {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Lock className="w-5 h-5 text-green" />}
-        {allowed ? "Ouvrir" : "Accès réservé"}
-      </span>
-      <p className="flex items-center gap-1 px-2 py-1.5 text-xs font-semibold">
-        <FileText className="w-3.5 h-3.5 text-green" /> {label}
-      </p>
-    </button>
+    <div className="overflow-hidden rounded-xl border border-grey">
+      <button
+        onClick={async () => {
+          setBusy(true);
+          await onOpen();
+          setBusy(false);
+        }}
+        disabled={!allowed || busy || doc.purged}
+        title={doc.purged ? "Supprimé (règle de conservation)" : allowed ? "Ouvrir à côté de la décision (copie marquée à votre nom)" : "Réservé aux vérificateurs"}
+        className="flex w-full items-center gap-2 bg-ivory px-3 py-3 text-left text-sm font-semibold hover:bg-green/5 disabled:opacity-60"
+      >
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : doc.purged ? <X className="h-4 w-4 text-charcoal/40" /> : <Lock className="h-4 w-4 text-green" />}
+        <FileText className="h-4 w-4 text-green" /> {label}
+        <span className="ml-auto text-xs font-normal text-charcoal/50">{doc.purged ? "supprimé" : allowed ? "Ouvrir" : "réservé"}</span>
+      </button>
+      <div className="space-y-2 p-3">
+        {doc.expired && (
+          <p className="flex items-center gap-1 rounded-lg bg-red-50 px-2 py-1 text-xs font-bold text-red-600">
+            <AlertTriangle className="h-3.5 w-3.5" /> Expiré le {doc.expires_on}
+          </p>
+        )}
+        {allowed && !doc.purged ? (
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <input value={number} onChange={(e) => setNumber(e.target.value)} maxLength={40} placeholder="N° du document" aria-label={`Numéro — ${label}`} className="h-9 rounded-lg border border-grey px-2 text-sm" />
+            <input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} aria-label={`Expire le — ${label}`} className="h-9 rounded-lg border border-grey px-2 text-sm" />
+            <button onClick={save} disabled={!dirty || saving} className="col-span-2 inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-forest text-xs font-bold text-white disabled:opacity-40">
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Enregistrer le contrôle
+            </button>
+          </div>
+        ) : (
+          <p className="text-xs text-charcoal/55">
+            N° {doc.doc_number ?? "—"} · expire {doc.expires_on ?? "—"}
+          </p>
+        )}
+        {doc.checked_at && <p className="text-[11px] text-charcoal/40">Contrôlé le {dt(doc.checked_at)}</p>}
+      </div>
+    </div>
+  );
+}
+
+const DUP_LABEL: Record<Duplicate["kind"], string> = { plate: "Même immatriculation", phone: "Même téléphone", registration: "Même RCCM", document: "Même n° de document" };
+
+/** Other profiles sharing a plate, phone, registration or document number: checked before deciding. */
+function DuplicatesCard({ dups }: { dups: Duplicate[] | null }) {
+  if (dups === null) return null;
+  return (
+    <Card className={cx("p-5", dups.length > 0 && "border-orange/50 bg-orange/5")}>
+      <h2 className="mb-2 flex items-center gap-2 font-bold">
+        {dups.length > 0 && <AlertTriangle className="h-4 w-4 text-orange" />} Doublons possibles ({dups.length})
+      </h2>
+      {dups.length === 0 ? (
+        <p className="text-sm text-charcoal/50">Aucun autre profil ne partage la plaque, le téléphone, le RCCM ou un numéro de document.</p>
+      ) : (
+        <ul className="divide-y divide-grey/70 text-sm">
+          {dups.map((d) => (
+            <li key={`${d.kind}-${d.provider_id}`} className="flex flex-wrap items-center gap-2 py-2">
+              <span className="rounded-lg bg-orange/15 px-2 py-0.5 text-xs font-bold text-[#B25E0B]">{DUP_LABEL[d.kind]}</span>
+              <span className="font-mono text-xs text-charcoal/60">{d.value}</span>
+              <Link href={`/providers/${d.provider_id}`} className="font-semibold text-green hover:underline">
+                {d.name}
+              </Link>
+              <StatusBadge status={d.status} />
+              <span className="text-xs text-charcoal/45">{d.city}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+const SMS_STATUS: Record<OutboxSms["status"], string> = { pending: "en attente", sending: "en cours", sent: "envoyé", failed: "échec", skipped: "non envoyé" };
+
+function SmsCard({ sms, hasAccount }: { sms: OutboxSms[] | null; hasAccount: boolean }) {
+  if (sms === null || !hasAccount) return null;
+  return (
+    <Card className="p-5">
+      <h2 className="mb-2 flex items-center gap-2 font-bold">
+        <MessageSquare className="h-4 w-4" /> SMS au demandeur
+      </h2>
+      {sms.length === 0 ? (
+        <p className="text-sm text-charcoal/50">Aucun SMS envoyé. Chaque décision en envoie un automatiquement.</p>
+      ) : (
+        <ul className="space-y-3 text-sm">
+          {sms.map((m) => (
+            <li key={m.id}>
+              <p className="text-xs text-charcoal/45">
+                {dt(m.created_at)} · {m.phone} · <span className={m.status === "sent" ? "text-green" : m.status === "failed" ? "text-red-600" : ""}>{SMS_STATUS[m.status]}</span>
+                {m.error ? ` (${m.error})` : ""}
+              </p>
+              <p className="text-charcoal/70">{m.body}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 

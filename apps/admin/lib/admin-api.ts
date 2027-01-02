@@ -63,12 +63,24 @@ export type User = {
   provider_name: string | null;
 };
 
-export type Doc = { id: string; type: string; name: string; size: number; data_url?: string; storage_path?: string };
+export type Doc = {
+  id: string;
+  type: string;
+  name: string;
+  size: number;
+  data_url?: string;
+  storage_path?: string;
+  doc_number?: string | null;
+  expires_on?: string | null;
+  expired?: boolean | null;
+  checked_at?: string | null;
+  purged?: boolean;
+};
 export type FleetVehicle = { id: string; type: string; brand: string; model: string; plate: string; price_per_day_xaf: number; price_per_hour_xaf?: number; deposit_xaf?: number; seats?: number | null; with_driver: boolean; available: boolean; photo?: string | null; photo_url?: string | null };
 export type AdminCity = { name: string; region: string; lat: number; lng: number; radius_km: number; tier: number; is_active: boolean; users: number; providers: number; pending: number };
 export type AdminReview = { id: string; kind: string; stars: number; comment: string | null; author: string; hidden: boolean; hidden_reason: string | null; at: string; provider_id: string; provider_name: string | null };
 export type AuditEntry = { id: string; provider_id: string | null; decision: string; reason: string | null; at: string };
-export type ProviderDetail = { provider: Provider; documents: Doc[]; owner: User | null; fleet: FleetVehicle[]; audit: AuditEntry[] };
+export type ProviderDetail = { provider: Provider; documents: Doc[]; owner: User | null; owner_language?: string | null; fleet: FleetVehicle[]; audit: AuditEntry[] };
 
 export type Overview = {
   overview: {
@@ -429,3 +441,144 @@ export const financeAdjust = (providerId: string, amount: number, kind: "correct
   rpcResult("finance_adjust", { p_provider: providerId, p_amount: amount, p_kind: kind, p_reason: reason });
 export const setFinanceSettings = (pct: number, limit: number, approvalOver: number) =>
   rpcResult("admin_set_finance", { p_commission_pct: pct, p_debt_limit_xaf: limit, p_approval_over_xaf: approvalOver });
+
+// ------------------------------------------------------------------ Phase 8 tools (migration 0026)
+
+export type Live = {
+  at: string;
+  online_riders: number;
+  open_requests: number;
+  active_trips: number;
+  requests_24h: number;
+  unanswered_24h: number;
+  unanswered_rate_24h: number | null;
+  avg_wait_s_24h: number | null;
+  revenue_today_xaf: number;
+  completed_today: number;
+  pending_verifications: number;
+  open_flags: number;
+  pending_approvals: number;
+  open_incidents?: number;
+  open_sos?: number;
+};
+export const getLive = () => rpc<Live>("admin_live").catch(() => null);
+
+export type PriceVersion = PricingRule & {
+  id: string;
+  effective_from: string;
+  note: string | null;
+  undo_of: string | null;
+  created_at: string;
+  created_by_name: string | null;
+  cancelled_at: string | null;
+};
+export type PriceBook = { vehicle_type: string; current: PricingRule; current_id: string | null; versions: PriceVersion[] };
+
+export async function getPriceBook(): Promise<PriceBook[] | null> {
+  if (USE_MOCKS) return null;
+  const rows = await rpc<PriceBook[]>("admin_pricing").catch(() => null);
+  return rows?.map((b) => ({
+    ...b,
+    current: { ...b.current, vehicle_type: b.vehicle_type, night_multiplier: Number(b.current.night_multiplier ?? 1) },
+    versions: b.versions.map((v) => ({ ...v, vehicle_type: b.vehicle_type, night_multiplier: Number(v.night_multiplier) })),
+  })) ?? null;
+}
+
+/** A price change now (from = null) or at a later date. */
+export async function schedulePricing(r: PricingRule, from: string | null, note: string) {
+  if (USE_MOCKS) return { ok: false, error: "Disponible uniquement avec Supabase" } as Result;
+  return rpcResult("admin_schedule_pricing", {
+    p_vtype: r.vehicle_type,
+    p_base: r.base_fare,
+    p_per_km: r.per_km,
+    p_per_min: r.per_min,
+    p_min: r.min_fare,
+    p_night: r.night_multiplier,
+    p_from: from,
+    p_note: note || null,
+  });
+}
+
+export const undoPricing = (id: string, reason: string) => rpcResult("admin_undo_pricing", { p_version: id, p_reason: reason });
+
+export type AppFlag = { key: "maintenance" | "rides" | "rentals" | "parcels"; enabled: boolean; payload: { message_fr?: string; message_en?: string }; updated_at: string; updated_by_name: string | null };
+export const getAppFlags = () => rpc<AppFlag[]>("admin_flags").catch(() => null);
+export const setAppFlag = (key: AppFlag["key"], enabled: boolean, payload: AppFlag["payload"] | null, reason: string) =>
+  rpcResult("admin_set_flag", { p_key: key, p_enabled: enabled, p_payload: payload, p_reason: reason });
+
+export type Retention = { rule: { rejected_days: number; account_deleted_days: number }; due: number; purged_30d: number; kept: number };
+export const getRetention = () => rpc<Retention>("admin_retention").catch(() => null);
+
+// ------------------------------------------------------------------ verification tools (migration 0027)
+
+export const checkDocument = (docId: string, number: string, expiresOn: string | null) =>
+  rpcResult("admin_check_document", { p_doc: docId, p_number: number.trim() || null, p_expires_on: expiresOn || null });
+
+export type Duplicate = { kind: "plate" | "phone" | "registration" | "document"; value: string; provider_id: string; name: string; status: string; city: string };
+export const getDuplicates = (providerId: string) => rpc<Duplicate[]>("admin_duplicates", { p_provider: providerId }).catch(() => null);
+
+export type ExpiringDoc = { document: string; doc_type: string; expires_on: string; expired: boolean; provider_id: string; name: string; status: string; phone: string | null; city: string };
+export const getExpiringDocuments = (days = 30) => rpc<ExpiringDoc[]>("admin_expiring_documents", { p_days: days }).catch(() => null);
+
+export type OutboxSms = { id: string; kind: string; status: "pending" | "sending" | "sent" | "failed" | "skipped"; body: string; phone: string; created_at: string; sent_at: string | null; error: string | null };
+export const getSmsOutbox = (providerId: string) => rpc<OutboxSms[]>("admin_sms_outbox", { p_provider: providerId }).catch(() => null);
+
+// ------------------------------------------------------------------ incidents and SOS (0028)
+
+export type IncidentKind = "sos" | "dispute" | "safety" | "lost_item" | "accident" | "other";
+export type IncidentStatus = "open" | "in_progress" | "resolved" | "closed";
+export type Incident = {
+  id: string;
+  kind: IncidentKind;
+  status: IncidentStatus;
+  priority: "normal" | "high" | "urgent";
+  description: string | null;
+  reporter_side: "customer" | "provider" | null;
+  reporter_name: string | null;
+  reporter_phone: string | null;
+  booking_id: string | null;
+  provider_id: string | null;
+  provider_name: string | null;
+  assigned_to_name: string | null;
+  assigned_to_me: boolean | null;
+  resolution: string | null;
+  lat: number | null;
+  lng: number | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+};
+export type IncidentDetail = Incident & {
+  booking: {
+    id: string;
+    status: string;
+    vehicle_type: string | null;
+    pickup: string | null;
+    dropoff: string | null;
+    fare_xaf: number | null;
+    created_at: string;
+    passenger_name: string | null;
+    passenger_phone: string | null;
+    provider_phone: string | null;
+  } | null;
+  notes: { id: string; body: string; at: string; author: string | null }[];
+  others: { id: string; kind: IncidentKind; status: IncidentStatus; created_at: string }[];
+};
+export type Alerts = { sos_open: number; sos_latest_at: string | null; incidents_open: number };
+
+/** status: "active" (open and in progress), "all", or one status. */
+export const getIncidents = (status: "active" | "all" | IncidentStatus = "active") =>
+  rpc<Incident[]>("admin_incidents", { p_status: status });
+export const getIncident = (id: string) => rpc<IncidentDetail | null>("admin_incident", { p_id: id });
+export const getAlerts = () => rpc<Alerts>("admin_alerts");
+export const updateIncident = (
+  id: string,
+  change: { status?: IncidentStatus; take?: boolean; note?: string; resolution?: string },
+) =>
+  rpcResult("admin_update_incident", {
+    p_id: id,
+    p_status: change.status ?? null,
+    p_take: change.take ?? false,
+    p_note: change.note ?? null,
+    p_resolution: change.resolution ?? null,
+  });

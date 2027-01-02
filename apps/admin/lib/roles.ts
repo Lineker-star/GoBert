@@ -12,7 +12,7 @@ export const ROLE_LABEL: Record<AdminRole, string> = {
 
 /** Pages each role may open (super_admin: all). Keep in line with private.admin_permissions. */
 const PAGES: Record<Exclude<AdminRole, "super_admin">, string[]> = {
-  support: ["/overview", "/providers", "/users", "/activity", "/reviews", "/flags", "/approvals", "/account"],
+  support: ["/overview", "/incidents", "/providers", "/users", "/activity", "/reviews", "/flags", "/approvals", "/account"],
   verifier: ["/overview", "/providers", "/providers/new", "/users", "/activity", "/flags", "/approvals", "/account"],
   finance: ["/overview", "/activity", "/finance", "/approvals", "/account"],
 };
