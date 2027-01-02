@@ -68,6 +68,33 @@ begin
        and p.verification_status in ('approved', 'pending', 'changes_requested')), '[]');
 end $$;
 
+-- The application as the console shows it: documents now carry their number, expiry and whether
+-- the retention rule deleted them; the history lists decisions only (views and checks are in the
+-- audit log, not here).
+create or replace function admin_provider_detail(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare p providers;
+begin
+  perform require_admin();
+  select * into p from providers where id = p_id;
+  if not found then return null; end if;
+  return jsonb_build_object(
+    'provider', provider_json(p, 'private'),
+    'documents', coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'type', d.doc_type, 'name', d.doc_type,
+                                                               'size', 0, 'storage_path', d.storage_path,
+                                                               'doc_number', d.doc_number, 'expires_on', d.expires_on,
+                                                               'expired', d.expires_on < current_date, 'checked_at', d.checked_at,
+                                                               'purged', d.purged_at is not null) order by d.doc_type)
+                             from provider_documents d where d.provider_id = p_id), '[]'),
+    'owner', (select user_json(pr) from profiles pr where pr.user_id = p.owner_user_id),
+    'owner_language', (select coalesce(language, 'fr') from profiles where user_id = p.owner_user_id),
+    'fleet', coalesce((select jsonb_agg(rental_vehicle_json(v)) from rental_vehicles v where v.provider_id = p_id), '[]'),
+    'audit', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'provider_id', a.entity_id, 'decision', a.action,
+                                                          'reason', a.diff ->> 'reason', 'at', a.created_at) order by a.created_at desc)
+                         from audit_log a where a.entity = 'provider' and a.entity_id = p_id
+                          and a.action in ('approve', 'reject', 'request_changes', 'suspend')), '[]'));
+end $$;
+
 -- ---------------------------------------------------------------- 2. duplicates
 -- Other profiles that share a plate, a phone, a registration number or a document number with
 -- this one. Shown to the verifier before deciding; nothing is blocked automatically.
