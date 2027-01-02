@@ -9,11 +9,11 @@ select * from no_plan();
 insert into auth.users (instance_id, id, aud, role, email, email_confirmed_at, is_anonymous, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000', ('00000000-0000-4000-a000-0000000086' || x)::uuid, 'authenticated', 'authenticated',
        'tools' || x || '@example.test', now(), false, now(), now()
-  from unnest(array['01', '04', '06', '07', '08']) x;
+  from unnest(array['01', '04', '06', '07', '08', '09']) x;
 insert into profiles (user_id, role, provider_kind, full_name)
 select id,
-       case when right(id::text, 2) in ('01', '04') then 'admin' when right(id::text, 2) in ('07', '08') then 'provider' else 'passenger' end::user_role,
-       case when right(id::text, 2) in ('07', '08') then 'rider' end::provider_kind,
+       case when right(id::text, 2) in ('01', '04') then 'admin' when right(id::text, 2) in ('07', '08', '09') then 'provider' else 'passenger' end::user_role,
+       case when right(id::text, 2) in ('07', '08', '09') then 'rider' end::provider_kind,
        'Tools ' || right(id::text, 2)
   from auth.users where id::text like '00000000-0000-4000-a000-0000000086%';
 insert into admin_roles (user_id, role) values
@@ -139,12 +139,12 @@ values ('00000000-0000-4000-a000-000000008707', '00000000-0000-4000-a000-0000000
         '+237690008707', 'Bertoua', array['moto'], now() - interval '200 days', now() - interval '200 days'),
        ('00000000-0000-4000-a000-000000008708', '00000000-0000-4000-a000-000000008608', 'rider', 'Pending', 'pending',
         '+237690008708', 'Bertoua', array['moto'], null, now() - interval '400 days'),
-       ('00000000-0000-4000-a000-000000008709', '00000000-0000-4000-a000-000000008607', 'rider', 'Recent rejected', 'rejected',
+       ('00000000-0000-4000-a000-000000008709', '00000000-0000-4000-a000-000000008609', 'rider', 'Recent rejected', 'rejected',
         '+237690008709', 'Bertoua', array['moto'], now() - interval '20 days', now() - interval '20 days');
 insert into provider_documents (id, provider_id, doc_type, storage_path) values
   ('00000000-0000-4000-a000-000000008801', '00000000-0000-4000-a000-000000008707', 'id_front', '00000000-0000-4000-a000-000000008607/id_front-1.jpg'),
   ('00000000-0000-4000-a000-000000008802', '00000000-0000-4000-a000-000000008708', 'id_front', '00000000-0000-4000-a000-000000008608/id_front-1.jpg'),
-  ('00000000-0000-4000-a000-000000008803', '00000000-0000-4000-a000-000000008709', 'id_front', '00000000-0000-4000-a000-000000008607/id_front-2.jpg');
+  ('00000000-0000-4000-a000-000000008803', '00000000-0000-4000-a000-000000008709', 'id_front', '00000000-0000-4000-a000-000000008609/id_front-2.jpg');
 create temp table tok as select encode(value, 'hex') t from private.app_secrets where name = 'doc_retention';
 
 select throws_ok($$ select * from doc_retention_due(repeat('0', 64)) $$, '42501', null, 'the retention list needs the retention token');
