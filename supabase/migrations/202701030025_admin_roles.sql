@@ -118,7 +118,9 @@ begin
     raise exception 'admin with a two-factor session from the last 12 hours required' using errcode = '42501', hint = 'admin_session';
   end if;
   get diagnostics v_ctx = pg_context;
-  v_fn := substring(split_part(v_ctx, E'\n', 2) from '^(?:PL/pgSQL|SQL) function "?(?:public\.)?([a-z0-9_]+)');
+  -- first line = this function; the caller is the next "function" line (PERFORM adds a
+  -- "SQL statement" line in between)
+  v_fn := (regexp_match(v_ctx, '\n(?:PL/pgSQL|SQL) function "?(?:public\.)?([a-z0-9_]+)'))[1];
   select roles, reauth into v_roles, v_reauth from private.admin_permissions where fn = v_fn;
   select role into v_role from admin_roles where user_id = auth.uid();
   if v_role <> 'super_admin' and (v_roles is null or not v_role = any (v_roles)) then
