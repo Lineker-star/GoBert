@@ -36,5 +36,7 @@ case "$code" in 400|401|403) ;; *) echo "::error::edge functions did not start (
 status=0
 node scripts/lab/admin-lab.mjs || status=$?
 kill "$serve_pid" 2>/dev/null || true
-supabase stop --no-backup
+# Let functions serve remove its own container first; the lab result does not depend on the stop.
+wait "$serve_pid" 2>/dev/null || true
+supabase stop --no-backup || echo "::warning::supabase stop failed after the admin lab (result above is unaffected)"
 exit "$status"
