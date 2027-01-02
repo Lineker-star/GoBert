@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { Activity, Bot, LayoutDashboard, LogOut, Menu, ShieldCheck, Users, X, UserPlus, Banknote, ScrollText, MapPinned, Star, Flag } from "lucide-react";
-import { checkAdminSession, adminSignOut } from "@/lib/supabase";
+import { Activity, Bot, LayoutDashboard, LogOut, Menu, ShieldCheck, Users, X, UserPlus, Banknote, ScrollText, MapPinned, Star, Flag, Wallet, CheckCheck, UserCog, KeyRound } from "lucide-react";
+import { checkAdminSession, adminSignOut, useAdmin } from "@/lib/supabase";
 import { getCounts } from "@/lib/admin-api";
+import { canOpen, ROLE_LABEL } from "@/lib/roles";
+import ReauthDialog from "./ReauthDialog";
 import { cx } from "./ui";
 
 const NAV = [
@@ -19,8 +21,12 @@ const NAV = [
   { href: "/flags", label: "Signalements", Icon: Flag },
   { href: "/cities", label: "Villes", Icon: MapPinned },
   { href: "/pricing", label: "Tarifs", Icon: Banknote },
+  { href: "/approvals", label: "Validations", Icon: CheckCheck },
+  { href: "/finance", label: "Finance", Icon: Wallet },
   { href: "/audit", label: "Journal d'audit", Icon: ScrollText },
   { href: "/ai", label: "Assistant IA", Icon: Bot },
+  { href: "/admins", label: "Administrateurs", Icon: UserCog },
+  { href: "/account", label: "Mon compte", Icon: KeyRound },
 ];
 
 export default function AdminShell({ children }: { children: React.ReactNode }) {
@@ -29,6 +35,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [pending, setPending] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const me = useAdmin();
+  const role = me?.role ?? null;
 
   // Every page re-checks: signed in, 2FA (aal2) passed, and admin role confirmed by the database.
   useEffect(() => {
@@ -71,6 +79,17 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   useEffect(() => setMenuOpen(false), [pathname]);
 
+  // The admin session ends 12 hours after the last authenticator code (checked by the database too).
+  useEffect(() => {
+    if (!authed || !me?.session_ends_at) return;
+    const left = new Date(me.session_ends_at).getTime() - Date.now();
+    const timer = setTimeout(async () => {
+      await adminSignOut();
+      router.replace("/login");
+    }, Math.max(0, Math.min(left, 2 ** 31 - 1)));
+    return () => clearTimeout(timer);
+  }, [authed, me?.session_ends_at, router]);
+
   if (!authed) {
     return <div className="min-h-screen flex items-center justify-center text-charcoal/40">…</div>;
   }
@@ -82,7 +101,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   const nav = (
     <nav className="space-y-1" aria-label="Admin">
-      {NAV.map(({ href, label, Icon, badge }) => {
+      {NAV.filter(({ href }) => canOpen(role, href)).map(({ href, label, Icon, badge }) => {
         const active = pathname === href || (pathname.startsWith(`${href}/`) && !(href === "/providers" && pathname === "/providers/new"));
         return (
           <Link
@@ -112,7 +131,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           </span>
           <div>
             <p className="font-extrabold text-white leading-tight">GoBert</p>
-            <p className="text-xs text-white/55">Console d&apos;administration</p>
+            <p className="text-xs text-white/55">{role ? `${me?.name ?? ""} · ${ROLE_LABEL[role]}` : "Console d'administration"}</p>
           </div>
         </div>
         <div className="flex-1">{nav}</div>
@@ -138,7 +157,14 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         </div>
       )}
 
-      <main className="flex-1 min-w-0 p-4 sm:p-8">{children}</main>
+      <main className="flex-1 min-w-0 p-4 sm:p-8">
+        {canOpen(role, pathname) ? (
+          children
+        ) : (
+          <p className="rounded-xl bg-white p-6 text-charcoal/60 shadow-sm">Cette page n&apos;est pas ouverte à votre rôle ({role ? ROLE_LABEL[role] : "—"}).</p>
+        )}
+      </main>
+      <ReauthDialog />
     </div>
   );
 }

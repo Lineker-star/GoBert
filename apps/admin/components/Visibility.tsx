@@ -58,7 +58,8 @@ export function VisibilityButton({
     setBusy(false);
     setConfirming(false);
     if (!r.ok) return onDone(r.error === "network" ? "Serveur injoignable. Rien n'a été modifié." : `Échec : ${r.error ?? "erreur inconnue"}`, false);
-    const n = Number(r.data ?? 0);
+    if (r.pending) return onDone(`Plus de 20 profils à la fois : demande envoyée en « Validations », un second administrateur doit valider.`, true);
+    const n = Number(r.changed ?? r.data ?? 0);
     const s = n > 1 ? "s" : "";
     const pending = show ? targets.filter((p) => p.verification_status !== "approved").length : 0;
     onDone(

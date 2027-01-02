@@ -33,7 +33,8 @@ export function buildCsp(nonce: string, dev = process.env.NODE_ENV !== "producti
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://challenges.cloudflare.com${dev ? " 'unsafe-eval'" : ""}`,
-    "frame-src https://challenges.cloudflare.com",
+    // blob: = the watermarked identity document, made in this page from the admin-document answer
+    "frame-src https://challenges.cloudflare.com blob:",
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob:${sbHttp ? ` ${sbHttp}` : ""}`,
     "font-src 'self' data:",
