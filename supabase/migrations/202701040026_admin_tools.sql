@@ -65,7 +65,7 @@ create table if not exists pricing_versions (
   note text check (length(note) <= 300),
   undo_of uuid references pricing_versions (id),
   created_by uuid references auth.users (id) on delete set null,
-  created_at timestamptz not null default now(),
+  created_at timestamptz not null default clock_timestamp(),  -- distinct even for two changes in one transaction (tie-break)
   cancelled_at timestamptz,
   cancelled_by uuid references auth.users (id) on delete set null
 );
