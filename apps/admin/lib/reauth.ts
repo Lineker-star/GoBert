@@ -50,6 +50,18 @@ export function adminErrorMessage(e: Err): string {
       return "Ce document n'est pas dans le dossier du demandeur : refusé.";
     case "rate_limited":
       return "Limite atteinte pour l'heure. Réessayez plus tard.";
+    case "start_date":
+      return "La date de début doit être entre maintenant et 180 jours.";
+    case "not_current":
+      return "Seul le tarif en vigueur ou un tarif programmé peut être annulé.";
+    case "nothing_to_undo":
+      return "Aucun tarif précédent à rétablir.";
+    case "message":
+      return "Le bandeau a besoin d'un message en français.";
+    case "doc_number":
+      return "Le numéro doit compter 4 à 40 lettres ou chiffres.";
+    case "expires_on":
+      return "Date d'expiration invraisemblable.";
     default:
       return e.message ?? "Erreur";
   }

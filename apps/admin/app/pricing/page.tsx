@@ -1,173 +1,280 @@
 "use client";
 import { withRole } from "@/components/RoleGate";
-import { useEffect, useState } from "react";
-import { Loader2, Moon, Save } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarClock, History, Loader2, Moon, RotateCcw, Save, X } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
-import { Card, PageTitle, VEHICLE_LABEL, fcfa } from "@/components/ui";
-import { farePreview, getPricing, setPricing, type FarePreview, type PricingRule } from "@/lib/admin-api";
+import { Card, PageTitle, Pill, VEHICLE_LABEL, dt, fcfa } from "@/components/ui";
+import { farePreview, getPriceBook, schedulePricing, undoPricing, type FarePreview, type PriceBook, type PriceVersion, type PricingRule } from "@/lib/admin-api";
 
-const DEFAULTS: PricingRule[] = [
-  { vehicle_type: "moto", base_fare: 300, per_km: 100, per_min: 25, min_fare: 500, night_multiplier: 1 },
-  { vehicle_type: "taxi", base_fare: 500, per_km: 150, per_min: 30, min_fare: 800, night_multiplier: 1 },
-  { vehicle_type: "tricycle", base_fare: 400, per_km: 120, per_min: 25, min_fare: 600, night_multiplier: 1 },
-  { vehicle_type: "truck", base_fare: 1000, per_km: 300, per_min: 50, min_fare: 2000, night_multiplier: 1 },
+/** Example trips for the preview (current price vs new price, computed by the server). */
+const SAMPLES = [
+  { km: 3, minutes: 8, label: "Court · 3 km" },
+  { km: 8, minutes: 20, label: "Moyen · 8 km" },
+  { km: 15, minutes: 35, label: "Long · 15 km" },
 ];
+const FIELDS = [
+  { k: "base_fare", label: "Prise en charge" },
+  { k: "per_km", label: "Prix / km" },
+  { k: "per_min", label: "Prix / minute" },
+  { k: "min_fare", label: "Minimum" },
+] as const;
 
-/** The example trip shown for each rule. */
-const SAMPLE = { km: 5, minutes: 12 };
-const ITEM_LABEL: Record<string, string> = {
-  base: "Prise en charge",
-  distance: "Distance",
-  time: "Durée",
-  night: "Majoration de nuit",
-  rounding: "Arrondi",
-  minimum: "Complément minimum",
-};
+type Row = { label: string; now: FarePreview | null; next: FarePreview | null; nowNight: FarePreview | null; nextNight: FarePreview | null };
 
-type Previews = Record<string, { day: FarePreview | null; night: FarePreview | null }>;
+function status(v: PriceVersion, currentId: string | null) {
+  if (v.cancelled_at) return { text: "Annulé", tone: "bg-charcoal/10 text-charcoal/60" };
+  if (v.id === currentId) return { text: "En vigueur", tone: "bg-green/10 text-green" };
+  if (new Date(v.effective_from) > new Date()) return { text: "Programmé", tone: "bg-orange/10 text-orange" };
+  return { text: "Remplacé", tone: "bg-charcoal/5 text-charcoal/50" };
+}
 
 /**
- * Prices come from the server fare engine (fare_compute, used by quotes, bookings, parcels and
- * this preview): max(minimum, (base + per_km × km + per_min × minutes) × night multiplier),
- * rounded half-up to 25 FCFA. The examples below are computed by that engine, not by this page.
+ * Prices are versions: each change starts now or at a chosen date, fares use the version in force
+ * (fare_rule in the database), and nothing is ever overwritten. A scheduled change can be
+ * cancelled; the price in force can be undone (the previous one comes back as a new version).
  */
 function PricingPage() {
-  const [rules, setRules] = useState<PricingRule[]>(DEFAULTS);
-  const [previews, setPreviews] = useState<Previews>({});
+  const [book, setBook] = useState<PriceBook[] | null>(null);
+  const [vt, setVt] = useState("moto");
+  const [draft, setDraft] = useState<PricingRule | null>(null);
+  const [when, setWhen] = useState<"now" | "later">("now");
+  const [from, setFrom] = useState("");
+  const [note, setNote] = useState("");
+  const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  useEffect(() => {
-    getPricing().then((saved) => setRules(DEFAULTS.map((d) => saved.find((s) => s.vehicle_type === d.vehicle_type) ?? d)));
+  const load = useCallback(async () => {
+    const b = await getPriceBook();
+    setBook(b);
+    return b;
   }, []);
-
-  // Examples recomputed by the server shortly after each change.
   useEffect(() => {
+    void load();
+  }, [load]);
+
+  const entry = useMemo(() => book?.find((b) => b.vehicle_type === vt) ?? null, [book, vt]);
+  // The form starts from the price in force whenever the vehicle or the price book changes.
+  useEffect(() => {
+    if (entry) setDraft({ ...entry.current });
+  }, [entry]);
+
+  // Preview: the same engine as every customer price, shortly after each change.
+  useEffect(() => {
+    if (!entry || !draft) return;
     let alive = true;
     const timer = setTimeout(async () => {
+      const night = entry.current.night_multiplier > 1 || draft.night_multiplier > 1;
       const list = await Promise.all(
-        rules.map(async (r) => {
-          const [day, night] = await Promise.all([
-            farePreview(r, SAMPLE.km, SAMPLE.minutes, false),
-            r.night_multiplier > 1 ? farePreview(r, SAMPLE.km, SAMPLE.minutes, true) : Promise.resolve(null),
+        SAMPLES.map(async (s) => {
+          const [now, next, nowNight, nextNight] = await Promise.all([
+            farePreview(entry.current, s.km, s.minutes, false),
+            farePreview(draft, s.km, s.minutes, false),
+            night ? farePreview(entry.current, s.km, s.minutes, true) : Promise.resolve(null),
+            night ? farePreview(draft, s.km, s.minutes, true) : Promise.resolve(null),
           ]);
-          return [r.vehicle_type, { day, night }] as const;
+          return { label: s.label, now, next, nowNight, nextNight };
         }),
       );
-      if (alive) setPreviews(Object.fromEntries(list));
+      if (alive) setRows(list);
     }, 350);
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [rules]);
+  }, [entry, draft]);
 
-  const save = async (r: PricingRule) => {
-    setBusy(r.vehicle_type);
+  const changed = !!(entry && draft && (["base_fare", "per_km", "per_min", "min_fare", "night_multiplier"] as const).some((k) => Number(entry.current[k]) !== Number(draft[k])));
+
+  const upd = (k: keyof PricingRule, v: number) =>
+    setDraft((d) => {
+      if (!d) return d;
+      if (k === "night_multiplier") return { ...d, night_multiplier: Math.min(3, Math.max(1, Math.round((Number.isFinite(v) ? v : 1) * 100) / 100)) };
+      return { ...d, [k]: Math.max(0, Math.round(Number.isFinite(v) ? v : 0)) };
+    });
+
+  const save = async () => {
+    if (!draft) return;
+    if (when === "later" && !from) return setMsg({ ok: false, text: "Choisissez la date et l'heure de début." });
+    setBusy("save");
     setMsg(null);
-    const res = await setPricing(r);
+    const res = await schedulePricing(draft, when === "later" ? new Date(from).toISOString() : null, note.trim());
     setBusy(null);
-    setMsg(res.ok ? `Tarif ${VEHICLE_LABEL[r.vehicle_type]} enregistré.` : res.error ?? "Erreur");
+    if (!res.ok) return setMsg({ ok: false, text: res.error ?? "Erreur" });
+    setMsg({ ok: true, text: when === "later" ? `Changement programmé pour le ${dt(new Date(from).toISOString())}.` : `Nouveau tarif ${VEHICLE_LABEL[vt]} en vigueur.` });
+    setNote("");
+    setWhen("now");
+    setFrom("");
+    await load();
   };
 
-  const upd = (vt: string, k: keyof PricingRule, v: number) =>
-    setRules((rs) =>
-      rs.map((r) => {
-        if (r.vehicle_type !== vt) return r;
-        if (k === "night_multiplier") return { ...r, night_multiplier: Math.min(3, Math.max(1, Math.round((Number.isFinite(v) ? v : 1) * 100) / 100)) };
-        return { ...r, [k]: Math.max(0, Math.round(Number.isFinite(v) ? v : 0)) };
-      }),
-    );
+  const undo = async (v: PriceVersion, scheduled: boolean) => {
+    const reason = window.prompt(scheduled ? "Motif de l'annulation (conservé dans le journal) :" : "Revenir au tarif précédent — motif (conservé dans le journal) :")?.trim() ?? "";
+    if (!reason) return;
+    setBusy(v.id);
+    setMsg(null);
+    const res = await undoPricing(v.id, reason);
+    setBusy(null);
+    setMsg(res.ok ? { ok: true, text: scheduled ? "Changement programmé annulé." : "Tarif précédent rétabli." } : { ok: false, text: res.error ?? "Erreur" });
+    await load();
+  };
+
+  const diff = (a: FarePreview | null, b: FarePreview | null) => {
+    if (!a || !b) return null;
+    const d = b.total_xaf - a.total_xaf;
+    if (d === 0) return <span className="text-charcoal/40">=</span>;
+    return <span className={d > 0 ? "text-orange" : "text-green"}>{d > 0 ? "+" : "−"}{fcfa(Math.abs(d))}</span>;
+  };
   const cell = "h-10 w-full rounded-lg border border-grey px-2 text-sm focus:outline-none focus:border-green";
-  const breakdown = (p: FarePreview | null) => (p ? p.items.map((i) => `${ITEM_LABEL[i.code] ?? i.code} ${fcfa(i.amount_xaf)}`).join(" + ") : "");
+  const minFrom = new Date(Date.now() + 5 * 60_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
   return (
     <AdminShell>
       <PageTitle
         title="Tarifs"
-        subtitle="Prix = max(minimum, base + prix/km × km + prix/min × minutes), arrondi au plus proche multiple de 25 FCFA (12,5 → 25). S'applique aux nouveaux devis."
+        subtitle="Prix = max(minimum, (base + prix/km × km + prix/min × minutes) × nuit), arrondi à 25 FCFA. Chaque changement est une version : immédiate ou programmée, avec historique et retour en arrière."
       />
-      <div className="mb-4 flex gap-3 rounded-xl bg-forest/5 px-4 py-3 text-sm text-charcoal/75">
-        <Moon className="mt-0.5 h-4 w-4 shrink-0 text-forest" />
-        <div>
-          <p>
-            <strong>Tarif de nuit</strong> (22 h – 6 h, heure de Douala) : le prix est multiplié par ce coefficient avant l&apos;arrondi. 1 = pas de majoration
-            (maximum 3). Les clients voient « Tarif de nuit » et le détail du prix.
-          </p>
-          <p lang="en" className="mt-1 text-charcoal/55">
-            <strong>Night fare</strong> (10 pm – 6 am, Douala time): the price is multiplied by this factor before rounding. 1 = no surcharge (maximum 3).
-            Customers see &quot;Night fare&quot; and the price details.
-          </p>
-        </div>
+      <div className="mb-4 flex flex-wrap gap-2">
+        {["moto", "taxi", "tricycle", "truck"].map((v) => (
+          <Pill key={v} active={vt === v} onClick={() => setVt(v)}>
+            {VEHICLE_LABEL[v]}
+          </Pill>
+        ))}
       </div>
-      {msg && <p className="mb-4 rounded-xl bg-green/10 px-4 py-3 text-sm font-semibold text-green">{msg}</p>}
-      <Card className="overflow-x-auto">
-        <table className="w-full min-w-[860px] text-sm">
-          <thead className="bg-ivory text-left text-xs uppercase tracking-wider text-charcoal/50">
-            <tr>
-              <th className="px-4 py-3">Véhicule</th>
-              <th className="px-4 py-3">Base</th>
-              <th className="px-4 py-3">/ km</th>
-              <th className="px-4 py-3">/ minute</th>
-              <th className="px-4 py-3">Minimum</th>
-              <th className="px-4 py-3">Nuit ×</th>
-              <th className="px-4 py-3">
-                Ex. {SAMPLE.km} km, {SAMPLE.minutes} min
-              </th>
-              <th className="px-4 py-3" />
-            </tr>
-          </thead>
-          <tbody>
-            {rules.map((r) => {
-              const p = previews[r.vehicle_type];
-              return (
-                <tr key={r.vehicle_type} className="border-t border-grey/60 align-top">
-                  <td className="px-4 py-3 font-bold">{VEHICLE_LABEL[r.vehicle_type]}</td>
-                  {(["base_fare", "per_km", "per_min", "min_fare"] as const).map((k) => (
-                    <td key={k} className="px-2 py-2">
-                      <input type="number" min={0} className={cell} value={r[k]} onChange={(e) => upd(r.vehicle_type, k, Number(e.target.value))} aria-label={k} />
-                    </td>
+      {msg && <p className={`mb-4 rounded-xl px-4 py-3 text-sm font-semibold ${msg.ok ? "bg-green/10 text-green" : "bg-red-50 text-red-600"}`}>{msg.text}</p>}
+      {book === null ? (
+        <Card className="p-6 text-sm text-charcoal/50">Chargement des tarifs…</Card>
+      ) : !entry || !draft ? (
+        <Card className="p-6 text-sm text-red-600">Tarifs indisponibles.</Card>
+      ) : (
+        <div className="grid gap-6 xl:grid-cols-[1.1fr_1fr]">
+          <Card className="p-5">
+            <h2 className="font-bold">Nouveau tarif — {VEHICLE_LABEL[vt]}</h2>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+              {FIELDS.map((f) => (
+                <label key={f.k} className="text-xs font-semibold text-charcoal/60">
+                  {f.label}
+                  <input type="number" min={0} className={cell} value={draft[f.k]} onChange={(e) => upd(f.k, Number(e.target.value))} />
+                  <span className="text-[11px] font-normal text-charcoal/40">actuel {entry.current[f.k]}</span>
+                </label>
+              ))}
+              <label className="text-xs font-semibold text-charcoal/60" title="22 h – 6 h, heure de Douala">
+                <span className="inline-flex items-center gap-1">
+                  <Moon className="h-3 w-3" /> Nuit ×
+                </span>
+                <input type="number" min={1} max={3} step={0.05} className={cell} value={draft.night_multiplier} onChange={(e) => upd("night_multiplier", Number(e.target.value))} />
+                <span className="text-[11px] font-normal text-charcoal/40">actuel {entry.current.night_multiplier}</span>
+              </label>
+            </div>
+
+            <div className="mt-5 overflow-x-auto rounded-xl border border-grey/70">
+              <table className="w-full min-w-[420px] text-sm">
+                <thead className="bg-ivory text-left text-xs uppercase tracking-wider text-charcoal/50">
+                  <tr>
+                    <th className="px-3 py-2">Exemple</th>
+                    <th className="px-3 py-2">Actuel</th>
+                    <th className="px-3 py-2">Nouveau</th>
+                    <th className="px-3 py-2">Écart</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.label} className="border-t border-grey/60">
+                      <td className="px-3 py-2 font-semibold">{r.label}</td>
+                      <td className="px-3 py-2">
+                        {r.now ? fcfa(r.now.total_xaf) : "…"}
+                        {r.nowNight && <span className="block text-xs text-forest">nuit {fcfa(r.nowNight.total_xaf)}</span>}
+                      </td>
+                      <td className="px-3 py-2">
+                        {r.next ? fcfa(r.next.total_xaf) : "…"}
+                        {r.nextNight && <span className="block text-xs text-forest">nuit {fcfa(r.nextNight.total_xaf)}</span>}
+                      </td>
+                      <td className="px-3 py-2 font-semibold">
+                        {diff(r.now, r.next)}
+                        {r.nowNight && r.nextNight && <span className="block text-xs">{diff(r.nowNight, r.nextNight)}</span>}
+                      </td>
+                    </tr>
                   ))}
-                  <td className="px-2 py-2">
-                    <input
-                      type="number"
-                      min={1}
-                      max={3}
-                      step={0.05}
-                      className={cell}
-                      value={r.night_multiplier}
-                      onChange={(e) => upd(r.vehicle_type, "night_multiplier", Number(e.target.value))}
-                      aria-label="night_multiplier"
-                      title="Tarif de nuit / Night fare (22:00–06:00)"
-                    />
-                  </td>
-                  <td className="px-4 py-3 text-charcoal/65">
-                    {p?.day ? (
-                      <span title={breakdown(p.day)}>{fcfa(p.day.total_xaf)}</span>
-                    ) : (
-                      <span aria-hidden className="inline-block h-4 w-16 animate-pulse rounded bg-charcoal/10" />
-                    )}
-                    {p?.night && (
-                      <span className="mt-1 flex items-center gap-1 text-xs text-forest" title={breakdown(p.night)}>
-                        <Moon className="h-3 w-3" /> {fcfa(p.night.total_xaf)}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => save(r)}
-                      disabled={!!busy}
-                      className="inline-flex h-9 items-center gap-1 rounded-lg bg-green px-3 text-xs font-bold text-white disabled:opacity-50"
-                    >
-                      {busy === r.vehicle_type ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Enregistrer
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </Card>
+                </tbody>
+              </table>
+            </div>
+
+            <fieldset className="mt-5 space-y-2 text-sm">
+              <legend className="mb-1 text-xs font-semibold uppercase tracking-wider text-charcoal/50">Début</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="when" checked={when === "now"} onChange={() => setWhen("now")} /> Maintenant
+              </label>
+              <label className="flex flex-wrap items-center gap-2">
+                <input type="radio" name="when" checked={when === "later"} onChange={() => setWhen("later")} /> À partir du
+                <input
+                  type="datetime-local"
+                  min={minFrom}
+                  value={from}
+                  onChange={(e) => {
+                    setFrom(e.target.value);
+                    setWhen("later");
+                  }}
+                  className="h-9 rounded-lg border border-grey px-2 text-sm"
+                />
+              </label>
+            </fieldset>
+            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Note (ex. hausse carburant)" className={`${cell} mt-3`} />
+            <button
+              onClick={save}
+              disabled={!!busy || !changed}
+              title={changed ? undefined : "Modifiez au moins une valeur"}
+              className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-green px-4 text-sm font-bold text-white disabled:opacity-40"
+            >
+              {busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : when === "later" ? <CalendarClock className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+              {when === "later" ? "Programmer" : "Appliquer maintenant"}
+            </button>
+            <p className="mt-2 text-xs text-charcoal/50">S&apos;applique aux nouveaux devis ; les courses déjà demandées gardent leur prix. Code d&apos;authentification requis.</p>
+          </Card>
+
+          <Card className="p-5">
+            <h2 className="flex items-center gap-2 font-bold">
+              <History className="h-4 w-4" /> Historique — {VEHICLE_LABEL[vt]}
+            </h2>
+            {entry.versions.length === 0 ? (
+              <p className="mt-3 text-sm text-charcoal/50">Aucune version enregistrée : les tarifs par défaut s&apos;appliquent.</p>
+            ) : (
+              <ul className="mt-3 divide-y divide-grey/70">
+                {entry.versions.map((v) => {
+                  const s = status(v, entry.current_id);
+                  const scheduled = s.text === "Programmé";
+                  const current = s.text === "En vigueur";
+                  const hasPrevious = entry.versions.some((o) => o.id !== v.id && !o.cancelled_at && new Date(o.effective_from) <= new Date(v.effective_from));
+                  return (
+                    <li key={v.id} className="py-3 text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">{dt(v.effective_from)}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${s.tone}`}>{s.text}</span>
+                      </div>
+                      <p className="mt-1 text-charcoal/70">
+                        {fcfa(v.base_fare)} + {fcfa(v.per_km)}/km + {fcfa(v.per_min)}/min · min {fcfa(v.min_fare)} · nuit ×{v.night_multiplier}
+                      </p>
+                      <p className="text-xs text-charcoal/45">
+                        {v.created_by_name ?? "—"}
+                        {v.note ? ` · ${v.note}` : ""}
+                      </p>
+                      {(scheduled || (current && hasPrevious)) && (
+                        <button
+                          onClick={() => undo(v, scheduled)}
+                          disabled={!!busy}
+                          className="mt-2 inline-flex h-8 items-center gap-1 rounded-lg border border-grey px-2 text-xs font-bold text-charcoal/70 hover:border-orange/50 disabled:opacity-40"
+                        >
+                          {busy === v.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : scheduled ? <X className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
+                          {scheduled ? "Annuler ce changement" : "Revenir au tarif précédent"}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+        </div>
+      )}
     </AdminShell>
   );
 }

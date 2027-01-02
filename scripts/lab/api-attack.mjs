@@ -144,7 +144,7 @@ begin
                         from providers where owner_user_id <> all(attackers)), '');
   s := s || coalesce((select json_agg(json_build_array(user_id, role, is_blocked) order by user_id)::text
                         from profiles where user_id <> all(attackers) or role in ('admin', 'support') or is_blocked), '');
-  foreach t in array array['cities', 'pricing_rules', 'ai_knowledge', 'ai_settings', 'app_secrets', 'finance_settings', 'ledger_entries', 'finance_checks', 'approval_requests', 'admin_invites', 'admin_roles'] loop
+  foreach t in array array['cities', 'pricing_rules', 'ai_knowledge', 'ai_settings', 'app_secrets', 'finance_settings', 'ledger_entries', 'finance_checks', 'approval_requests', 'admin_invites', 'admin_roles', 'pricing_versions', 'app_flags', 'sms_outbox'] loop
     if to_regclass('public.' || t) is not null then
       execute format('select coalesce(md5(json_agg(x)::text), '''') from public.%I x', t) into t;
       s := s || t;

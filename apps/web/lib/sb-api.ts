@@ -41,6 +41,7 @@ function toApiError(e: RpcError): ApiError {
   if (isQuoteError(e.hint)) return new ApiError(409, { error: e.hint });
   if (e.hint === "outside_area" || e.hint === "city_required" || e.hint === "phone_required") return new ApiError(422, { error: e.hint });
   if (e.hint === "trip_in_progress") return new ApiError(409, { error: e.hint });
+  if (e.hint === "service_paused") return new ApiError(503, { error: e.hint });
   if (/authentication required|sign in required|JWT/i.test(msg)) return new ApiError(401, { error: msg });
   if (/blocked|admin|forbidden|permission denied/i.test(msg)) return new ApiError(403, { error: msg });
   if (/unavailable/i.test(msg)) return new ApiError(409, { error: msg });

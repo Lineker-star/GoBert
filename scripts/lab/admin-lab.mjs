@@ -11,11 +11,15 @@
 //     view is in the audit log.
 //  5. Invitations: only the invited, confirmed address joins, with the invited role, once.
 //  6. Mistakes: no self role change, the last super admin stays, no password-only admin access.
+//  7. Retention: the doc-retention function deletes only due ID files, only with the database token.
+//  8. Result SMS: a decision queues one SMS, notify-sms sends it once to a fake gateway, in the
+//     applicant's language, only with the database token.
 //
 // Writes lab-out/admin-report.json. Exit 1 on any failure.
 import fs from "node:fs";
 import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
+import http from "node:http";
 import { auth, claims, makeAdmin, psql, signInWithCode, totp } from "./admin-session.mjs";
 
 const API = process.env.SUPABASE_URL.replace(/\/$/, "");
@@ -71,6 +75,23 @@ function png(w, h) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const codeTime = (token) => Math.max(0, ...(claims(token).amr ?? []).filter((a) => a.method === "totp").map((a) => a.timestamp));
+
+// A fake SMS gateway on this machine: records what notify-sms sends (nothing leaves the runner).
+const texts = [];
+const gateway = http.createServer((req, res) => {
+  let b = "";
+  req.on("data", (c) => (b += c));
+  req.on("end", () => {
+    try {
+      const j = JSON.parse(b);
+      texts.push({ to: j.phoneNumbers?.[0], text: j.textMessage?.text, auth: req.headers.authorization });
+    } catch {
+      /* ignore */
+    }
+    res.writeHead(202, { "Content-Type": "application/json" }).end('{"id":"lab"}');
+  });
+});
+await new Promise((r) => gateway.listen(9998, "0.0.0.0", r));
 
 // ---------------------------------------------------------------- 1. one admin per role
 const A = {};
@@ -237,6 +258,72 @@ check(table.status === 401 || table.status === 403 || (await table.text()) === "
   const edited = Number(psql(`select count(*) from audit_log where action = 'edited'`));
   check(!del.ok && !upd.ok && left >= rows && edited === 0, "mistakes: a super admin cannot delete or edit audit rows through the API", `delete ${del.status}, patch ${upd.status}, ${rows} -> ${left} rows`);
 }
+
+// ---------------------------------------------------------------- 7. retention and flags (0026)
+{
+  // An applicant rejected 200 days ago: their ID file is due for deletion.
+  const email = "lab8-old@example.test";
+  const password = `Old-${Date.now()}aA1!x`;
+  const old = await auth("admin/users", { email, password, email_confirm: true }, SERVICE);
+  const oldTok = (await auth("token?grant_type=password", { email, password })).access_token;
+  psql(`insert into profiles (user_id, role, provider_kind, full_name) values ('${old.id}', 'provider', 'rider', 'Lab old') on conflict (user_id) do nothing`);
+  const path = `${old.id}/id_front-1.png`;
+  const up = await fetch(`${API}/storage/v1/object/provider-docs/${path}`, {
+    method: "POST",
+    headers: { apikey: ANON, Authorization: `Bearer ${oldTok}`, "Content-Type": "image/png" },
+    body: png(20, 20),
+  });
+  check(up.ok, "retention: an applicant's ID is in storage", `${up.status}`);
+  const pid = psql(`insert into providers (owner_user_id, kind, display_name, verification_status, phone, city_name, services, reviewed_at)
+                    values ('${old.id}', 'rider', 'Lab old', 'rejected', '+237699988866', 'Bertoua', array['moto'], now() - interval '200 days') returning id`);
+  const docId = psql(`insert into provider_documents (provider_id, doc_type, storage_path) values ('${pid}', 'id_front', '${path}') returning id`);
+  const token = psql(`select encode(value, 'hex') from private.app_secrets where name = 'doc_retention'`);
+  const run = (t) =>
+    fetch(`${API}/functions/v1/doc-retention`, { method: "POST", headers: { "Content-Type": "application/json", ...(t ? { "x-retention-token": t } : {}) }, body: "{}" });
+  const none = await run(null);
+  const wrong = await run("0".repeat(64));
+  check(none.status === 403 && wrong.status === 403, "retention: the function refuses callers without the database's token", `${none.status}/${wrong.status}`);
+  check(psql(`select storage_path is not null from provider_documents where id = '${docId}'`) === "t", "retention: refused calls delete nothing");
+  const ok = await run(token);
+  const body = await ok.json().catch(() => ({}));
+  check(ok.status === 200 && body.deleted >= 1 && body.failed === 0, "retention: with the token, the due files are deleted", JSON.stringify(body));
+  const gone = await fetch(`${API}/storage/v1/object/provider-docs/${path}`, { headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` } });
+  check(!gone.ok, "retention: the file is really gone from storage", `${gone.status}`);
+  check(psql(`select purged_at is not null and storage_path is null from provider_documents where id = '${docId}'`) === "t",
+    "retention: the document is marked as deleted");
+  check(Number(psql(`select count(*) from audit_log where action = 'doc_purged' and diff ->> 'document' = '${docId}'`)) === 1,
+    "retention: the deletion is in the audit log");
+  const kept = psql(`select count(*) from provider_documents where provider_id = '${pending}' and storage_path is not null`);
+  check(Number(kept) >= 1, "retention: an approved applicant's file is kept", kept);
+  const again = await (await run(token)).json().catch(() => ({}));
+  check(again.deleted === 0, "retention: a second run has nothing left to delete", JSON.stringify(again));
+
+  const flags = await rpc("public_flags", {}, null);
+  check(flags.status === 200 && flags.json?.maintenance?.enabled === false && flags.json?.rides === true, "flags: visitors can read the banner and service switches", flags.text.slice(0, 120));
+  const setAsSupport = await rpc("admin_set_flag", { p_key: "rides", p_enabled: false, p_reason: "lab" }, tok("support"));
+  check(setAsSupport.status === 403, "flags: support cannot pause a service", `${setAsSupport.status}`);
+}
+
+// ---------------------------------------------------------------- 8. result SMS (0027)
+{
+  // Section 3 approved the lab rider: one SMS waits in the outbox.
+  const queued = psql(`select count(*) from sms_outbox where provider_id = '${pending}' and status = 'pending'`);
+  check(queued === "1", "sms: the verifier's decision queued one SMS for the applicant", queued);
+  const token = psql(`select encode(value, 'hex') from private.app_secrets where name = 'notify_sms'`);
+  const call = (t) =>
+    fetch(`${API}/functions/v1/notify-sms`, { method: "POST", headers: { "Content-Type": "application/json", ...(t ? { "x-notify-token": t } : {}) }, body: "{}" });
+  const wrong = await call("f".repeat(64));
+  check(wrong.status === 403 && texts.length === 0, "sms: the function refuses callers without the database's token", `${wrong.status}`);
+  const ok = await call(token);
+  const body = await ok.json().catch(() => ({}));
+  check(ok.status === 200 && body.sent === 1 && body.failed === 0, "sms: with the token, the waiting SMS is sent", JSON.stringify(body));
+  const t = texts.find((x) => x.to === "+237699988877");
+  check(!!t && /^GoBert : votre dossier est approuvé/.test(t.text ?? ""), "sms: to the applicant's number, in their language", t ? t.text : JSON.stringify(texts).slice(0, 120));
+  check(psql(`select status from sms_outbox where provider_id = '${pending}'`) === "sent", "sms: the outbox marks it sent");
+  const again = await (await call(token)).json().catch(() => ({}));
+  check(again.sent === 0 && texts.length === 1, "sms: nothing is sent twice", JSON.stringify(again));
+}
+gateway.close();
 
 const failed = results.filter((r) => !r.ok);
 fs.mkdirSync("lab-out", { recursive: true });
