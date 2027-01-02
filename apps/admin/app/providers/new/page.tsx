@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bike, Building2, Loader2, Plus, Save, Trash2 } from "lucide-react";
@@ -85,7 +86,7 @@ function F({ label, children, wide }: { label: string; children: React.ReactNode
   );
 }
 
-export default function NewProviderPage() {
+function NewProviderPage() {
   const router = useRouter();
   const cityNames = useCityNames();
   const [editId, setEditId] = useState<string | null>(null);
@@ -478,3 +479,5 @@ export default function NewProviderPage() {
     </AdminShell>
   );
 }
+
+export default withRole(NewProviderPage);

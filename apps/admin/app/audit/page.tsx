@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, Loader2, Search } from "lucide-react";
@@ -62,7 +63,7 @@ function changes(r: AuditRow): { key: string; before: unknown; after: unknown }[
     .map((k) => ({ key: k, before: b[k], after: a[k] }));
 }
 
-export default function AuditPage() {
+function AuditPage() {
   const [rows, setRows] = useState<AuditRow[] | null>(null);
   const [q, setQ] = useState("");
   const [action, setAction] = useState("");
@@ -216,3 +217,5 @@ export default function AuditPage() {
     </AdminShell>
   );
 }
+
+export default withRole(AuditPage);

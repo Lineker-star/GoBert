@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useState } from "react";
 import { Ban, KeyRound, Loader2, MailPlus, RotateCcw, UserMinus, X } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
@@ -15,7 +16,7 @@ const ROLE_HELP: Record<AdminRole, string> = {
 };
 
 /** Super admins only (the database refuses everyone else). Every change asks for a reason and a fresh code. */
-export default function AdminsPage() {
+function AdminsPage() {
   const [data, setData] = useState<{ admins: AdminAccount[]; invites: AdminInvite[] } | null | undefined>(undefined);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<AdminRole>("support");
@@ -195,3 +196,5 @@ function IconButton({ label, icon: Icon, onClick, busy, tone }: { label: string;
     </button>
   );
 }
+
+export default withRole(AdminsPage);

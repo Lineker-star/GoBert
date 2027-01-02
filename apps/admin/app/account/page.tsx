@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
@@ -19,7 +20,7 @@ function qrDataUrl(raw: string): string {
  * My account: the authenticators that protect this admin account. A second one (another phone, or
  * a second app) is the way back in if the first phone is lost: there is no e-mail reset.
  */
-export default function AccountPage() {
+function AccountPage() {
   const me = useAdmin();
   const [factors, setFactors] = useState<Factor[] | null>(null);
   const [adding, setAdding] = useState<{ id: string; qr: string; secret: string } | null>(null);
@@ -167,3 +168,5 @@ export default function AccountPage() {
     </AdminShell>
   );
 }
+
+export default withRole(AccountPage);

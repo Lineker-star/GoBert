@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
@@ -15,7 +16,7 @@ const ROLES = [
   { key: "business", label: "Prestataires" },
 ];
 
-export default function UsersPage() {
+function UsersPage() {
   const [role, setRole] = useState("");
   const [city, setCity] = useState("");
   const [query, setQuery] = useState("");
@@ -177,3 +178,5 @@ function BlockButton({ user, onDone }: { user: User; onDone: () => void }) {
     </div>
   );
 }
+
+export default withRole(UsersPage);

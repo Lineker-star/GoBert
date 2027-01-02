@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Loader2, MapPin, Pause, Pencil, Play, Plus, Search } from "lucide-react";
@@ -14,7 +15,7 @@ type Form = { name: string; region: string; lat: string; lng: string; radius_km:
 const EMPTY: Form = { name: "", region: "Centre", lat: "", lng: "", radius_km: "5", tier: 3, is_active: true, isNew: true };
 const plain = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-export default function CitiesPage() {
+function CitiesPage() {
   const [cities, setCities] = useState<AdminCity[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
@@ -223,3 +224,5 @@ export default function CitiesPage() {
     </AdminShell>
   );
 }
+
+export default withRole(CitiesPage);

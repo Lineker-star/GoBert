@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Banknote, Bike, Building2, CalendarDays, KeyRound, Package, ShieldCheck, Users } from "lucide-react";
@@ -10,7 +11,7 @@ import ExportButton from "@/components/ExportButton";
 
 const DECISION_STATUS: Record<string, string> = { approve: "approved", reject: "rejected", request_changes: "changes_requested", suspend: "suspended" };
 
-export default function OverviewPage() {
+function OverviewPage() {
   const [data, setData] = useState<Overview | null>(null);
   const [queue, setQueue] = useState<Provider[]>([]);
   const [days, setDays] = useState(14);
@@ -196,3 +197,5 @@ export default function OverviewPage() {
     </AdminShell>
   );
 }
+
+export default withRole(OverviewPage);

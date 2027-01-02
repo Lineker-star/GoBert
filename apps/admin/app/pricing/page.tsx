@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useEffect, useState } from "react";
 import { Loader2, Moon, Save } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
@@ -30,7 +31,7 @@ type Previews = Record<string, { day: FarePreview | null; night: FarePreview | n
  * this preview): max(minimum, (base + per_km × km + per_min × minutes) × night multiplier),
  * rounded half-up to 25 FCFA. The examples below are computed by that engine, not by this page.
  */
-export default function PricingPage() {
+function PricingPage() {
   const [rules, setRules] = useState<PricingRule[]>(DEFAULTS);
   const [previews, setPreviews] = useState<Previews>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -170,3 +171,5 @@ export default function PricingPage() {
     </AdminShell>
   );
 }
+
+export default withRole(PricingPage);

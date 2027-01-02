@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, Search, Star } from "lucide-react";
@@ -14,7 +15,7 @@ const FILTERS = [
   { key: "hidden", label: "Masqués" },
 ];
 
-export default function ReviewsPage() {
+function ReviewsPage() {
   const [reviews, setReviews] = useState<AdminReview[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState("");
@@ -153,3 +154,5 @@ export default function ReviewsPage() {
     </AdminShell>
   );
 }
+
+export default withRole(ReviewsPage);

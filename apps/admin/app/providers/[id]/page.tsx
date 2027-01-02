@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Ban, Check, FileText, Loader2, Lock, MessageCircle, Pencil, Phone, ShieldCheck, X } from "lucide-react";
@@ -53,7 +54,7 @@ const DECISION_BUTTON: Record<Decision, { tone: "green" | "orange" | "red" | "gr
 };
 const DECISION_STATUS: Record<string, string> = { approve: "approved", reject: "rejected", request_changes: "changes_requested", suspend: "suspended" };
 
-export default function ProviderDetailPage() {
+function ProviderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [detail, setDetail] = useState<ProviderDetail | null | undefined>(undefined);
@@ -166,9 +167,11 @@ export default function ProviderDetailPage() {
               }}
             />
           )}
-          <Link href={`/providers/new?edit=${p.id}`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-forest px-3 text-sm font-semibold text-white hover:bg-charcoal">
+          {CAN.editProvider(role) && (
+            <Link href={`/providers/new?edit=${p.id}`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-forest px-3 text-sm font-semibold text-white hover:bg-charcoal">
             <Pencil className="w-4 h-4" /> Modifier
           </Link>
+          )}
           <a href={`tel:${p.phone}`} className="inline-flex h-10 items-center gap-2 rounded-xl border border-grey bg-white px-3 text-sm font-semibold hover:border-green/40">
             <Phone className="w-4 h-4" /> {p.phone}
           </a>
@@ -471,3 +474,5 @@ function DecisionButton({
     </button>
   );
 }
+
+export default withRole(ProviderDetailPage);

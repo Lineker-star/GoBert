@@ -101,11 +101,14 @@ async function sweep(page: Page, url: string, w: Watch, secret: string) {
   for (let i = 0; i < 60; i++) {
     const buttons = page.locator("main button:visible:not([disabled])");
     const count = await buttons.count();
-    // The next button not clicked yet, named by its text (or label) and its position.
+    // The next button not clicked yet, named by its text (or label) and its position. A button that
+    // shows the current choice (pressed pill, selected tab) is left until another click unselects it.
     let target = -1;
     let name = "";
     for (let j = 0; j < count; j++) {
       const b = buttons.nth(j);
+      const current = await b.evaluate((e) => e.getAttribute("aria-pressed") === "true" || e.getAttribute("aria-selected") === "true" || e.hasAttribute("aria-current")).catch(() => false);
+      if (current) continue;
       const label = ((await b.getAttribute("aria-label")) ?? (await b.innerText().catch(() => "")) ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
       const key = `${j}:${label}`;
       if (!seen.has(key)) {
@@ -116,12 +119,17 @@ async function sweep(page: Page, url: string, w: Watch, secret: string) {
       }
     }
     if (target < 0) break;
+    // A submit button on a form with an empty required field makes the browser show its own message.
+    const invalidForm = await buttons.nth(target).evaluate((e) => {
+      const b = e as HTMLButtonElement;
+      return b.type === "submit" && !!b.form && !b.form.checkValidity();
+    }).catch(() => false);
     const before = { url: page.url(), mut: await mutations(page), req: w.requests, dlg: w.dialogs, dl: w.downloads };
     await buttons.nth(target).click({ timeout: 5000 }).catch((e) => dead.push(`${name} (could not click: ${String(e).slice(0, 80)})`));
     await page.waitForTimeout(1200);
     await answerReauth(page, secret).catch((e) => w.problems.push(`re-auth dialog on ${url}: ${String(e).slice(0, 120)}`));
     const moved = page.url() !== before.url;
-    const effect = moved || (await mutations(page).catch(() => before.mut + 1)) > before.mut || w.requests > before.req || w.dialogs > before.dlg || w.downloads > before.dl;
+    const effect = invalidForm || moved || (await mutations(page).catch(() => before.mut + 1)) > before.mut || w.requests > before.req || w.dialogs > before.dlg || w.downloads > before.dl;
     if (!effect) dead.push(name);
     if (moved) {
       await page.goto(url);

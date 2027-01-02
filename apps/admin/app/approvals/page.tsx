@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
@@ -28,7 +29,7 @@ function summary(a: Approval): string {
  * Actions too large for one person (money over the threshold, mass changes) wait here until a
  * second admin with the right role validates or refuses them. The database refuses the requester.
  */
-export default function ApprovalsPage() {
+function ApprovalsPage() {
   const role = useAdmin()?.role ?? null;
   const [status, setStatus] = useState<(typeof FILTERS)[number]["key"]>("pending");
   const [rows, setRows] = useState<Approval[] | null>(null);
@@ -112,3 +113,5 @@ export default function ApprovalsPage() {
     </AdminShell>
   );
 }
+
+export default withRole(ApprovalsPage);

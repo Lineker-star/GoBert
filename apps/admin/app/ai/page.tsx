@@ -1,9 +1,10 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useEffect, useState, useCallback } from "react";
 import AdminShell from "@/components/AdminShell";
 import { getAISettings, updateAISettings, type AISettings } from "@/lib/admin-api";
 
-export default function AISettingsPage() {
+function AISettingsPage() {
   const [settings, setSettings] = useState<AISettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -114,3 +115,4 @@ function Stat({ label, value }: { label: string; value: number }) {
     </div>
   );
 }
+export default withRole(AISettingsPage);

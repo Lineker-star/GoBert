@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Loader2, Save, TriangleAlert } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
@@ -12,7 +13,7 @@ import { useAdmin } from "@/lib/supabase";
  * Cash commission ledger (Phase 7). Positive balance = the rider owes GoBert. Corrections and
  * payments need a reason; above the threshold they wait for a second admin (Validations).
  */
-export default function FinancePage() {
+function FinancePage() {
   const role = useAdmin()?.role ?? null;
   const [data, setData] = useState<Finance | null | undefined>(undefined);
   const [provider, setProvider] = useState("");
@@ -186,3 +187,5 @@ function Field({ label, value, onChange, disabled }: { label: string; value: str
     </label>
   );
 }
+
+export default withRole(FinancePage);

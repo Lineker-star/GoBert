@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, ImageIcon, Search } from "lucide-react";
@@ -35,7 +36,7 @@ const VISIBILITY = [
   { key: "demo", label: "Démonstration" },
 ];
 
-export default function ProvidersPage() {
+function ProvidersPage() {
   const [status, setStatus] = useState("pending");
   const [kind, setKind] = useState("");
   const [city, setCity] = useState("");
@@ -269,3 +270,5 @@ export default function ProvidersPage() {
     </AdminShell>
   );
 }
+
+export default withRole(ProvidersPage);

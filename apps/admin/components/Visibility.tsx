@@ -3,6 +3,8 @@ import { useState } from "react";
 import { AlertTriangle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { cx } from "@/components/ui";
 import { setVisibility, type Provider } from "@/lib/admin-api";
+import { CAN } from "@/lib/roles";
+import { useAdmin } from "@/lib/supabase";
 
 /** Only profiles without an account can be shown/hidden; people with an account are suspended instead. */
 export const canToggle = (p: Provider) => !p.owner_user_id;
@@ -48,6 +50,8 @@ export function VisibilityButton({
   const targets = providers.filter((p) => canToggle(p) && isShown(p) !== show);
   const demo = targets.filter((p) => p.is_demo);
   const Icon = show ? Eye : EyeOff;
+  // Showing and hiding listings is a verifier's job (admin_set_visibility); others do not see it.
+  const allowed = CAN.editProvider(useAdmin()?.role ?? null);
 
   const run = async () => {
     setBusy(true);
@@ -68,6 +72,7 @@ export function VisibilityButton({
     );
   };
 
+  if (!allowed) return null;
   return (
     <>
       <button
