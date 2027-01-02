@@ -155,7 +155,8 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', g, 'role', 'authenticated', 'is_anonymous', true)::text, true);
   j := estimate_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto');
   n := n + 1; if (j ->> 'fare_estimate_xaf')::int <= 0 then fails := fails + 1; out := out || ' FAIL:estimate'; end if;
-  j := create_trip('moto', '{"lat":4.5776,"lng":13.6848,"label":"Centre"}', '{"lat":4.5895,"lng":13.6963,"label":"Mokolo"}', 'orange_money', null, '+237699123456', 'e2e', 2300);
+  -- Booking goes through a signed quote (create_trip, which priced a caller's distance, is retired in 0024).
+  j := create_trip_quoted(quote_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto', 2300) ->> 'quote_id', '{"lat":4.5776,"lng":13.6848,"label":"Centre"}', '{"lat":4.5895,"lng":13.6963,"label":"Mokolo"}', 'orange_money', null, '+237699123456', 'e2e');
   trip := (j ->> 'id')::uuid;
   n := n + 1; if j ->> 'status' <> 'requested' or j ->> 'payment_method' <> 'orange_money' then fails := fails + 1; out := out || ' FAIL:create-trip'; end if;
   execute 'reset role';
@@ -166,7 +167,7 @@ begin
   execute 'set local role authenticated';
   n := n + 1; if not coalesce(((estimate_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto', 1) ->> 'distance_m')::int >= 1800), false) then fails := fails + 1; out := out || ' FAIL:fare-not-tamperable'; end if;
   n := n + 1; if not coalesce((j ->> 'city' = 'Bertoua'), false) then fails := fails + 1; out := out || ' FAIL:trip-city'; end if;
-  begin perform create_trip('moto', '{"lat":48.85,"lng":2.35}', '{"lat":48.86,"lng":2.36}'); fails := fails + 1; out := out || ' FAIL:outside-area'; exception when others then n := n + 1; end;
+  begin perform create_trip_quoted('none', '{"lat":48.85,"lng":2.35}', '{"lat":48.86,"lng":2.36}'); fails := fails + 1; out := out || ' FAIL:outside-area'; exception when others then n := n + 1; end;
   n := n + 1; if not coalesce((jsonb_array_length(list_cities()) >= 95), false) then fails := fails + 1; out := out || ' FAIL:cities'; end if;
   n := n + 1; if not coalesce((jsonb_array_length(nearby_riders(4.5776, 13.6848)) >= 2 and not exists (select 1 from jsonb_array_elements(nearby_riders(3.87, 11.52)) e where (e ->> 'id')::uuid = rp)), false) then fails := fails + 1; out := out || ' FAIL:nearby-riders'; end if;
   n := n + 1; if not coalesce(((search_providers('Bertoua', 'moto', 'rider') ->> 'total')::int >= 2 and (search_providers('Kribi') ->> 'total')::int = 0 and jsonb_array_length(search_providers(p_limit => 1) -> 'items') = 1), false) then fails := fails + 1; out := out || ' FAIL:search'; end if;
@@ -233,7 +234,7 @@ begin
 
   -- ================================================================ direct request, own trips
   perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
-  trip2 := (create_trip('moto', '{"lat":4.5776,"lng":13.6848,"label":"A"}', '{"lat":4.5895,"lng":13.6963,"label":"B"}', p_rider => r2p) ->> 'id')::uuid;
+  trip2 := (create_trip_quoted(quote_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto') ->> 'quote_id', '{"lat":4.5776,"lng":13.6848,"label":"A"}', '{"lat":4.5895,"lng":13.6963,"label":"B"}', p_rider => r2p) ->> 'id')::uuid;
   perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
   n := n + 1; if not coalesce((not exists (select 1 from jsonb_array_elements(incoming_requests()) e where (e ->> 'id')::uuid = trip2) and not accept_trip(trip2)), false) then fails := fails + 1; out := out || ' FAIL:direct-exclusive'; end if;
   perform set_config('request.jwt.claims', json_build_object('sub', r2, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
@@ -246,7 +247,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
   n := n + 1; if not coalesce((accept_trip(trip2)), false) then fails := fails + 1; out := out || ' FAIL:direct-opens-after-decline'; end if;
   perform set_trip_status(trip2, 'cancelled');
-  trip3 := (create_trip('moto', '{"lat":4.5776,"lng":13.6848,"label":"A"}', '{"lat":4.5895,"lng":13.6963,"label":"B"}') ->> 'id')::uuid;
+  trip3 := (create_trip_quoted(quote_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto') ->> 'quote_id', '{"lat":4.5776,"lng":13.6848,"label":"A"}', '{"lat":4.5895,"lng":13.6963,"label":"B"}') ->> 'id')::uuid;
   n := n + 1; if not coalesce((not accept_trip(trip3)), false) then fails := fails + 1; out := out || ' FAIL:own-trip'; end if;
   perform set_trip_status(trip3, 'cancelled');
 
@@ -345,7 +346,7 @@ begin
   perform admin_block_user(c, true, 'e2e');
   perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated', 'is_anonymous', false, 'aal', 'aal1')::text, true);
   begin
-    perform create_trip('moto', '{"lat":4.5776,"lng":13.6848,"label":"A"}', '{"lat":4.58,"lng":13.69,"label":"B"}');
+    perform create_trip_quoted(quote_trip(4.5776, 13.6848, 4.5895, 13.6963, 'moto') ->> 'quote_id', '{"lat":4.5776,"lng":13.6848,"label":"A"}', '{"lat":4.5895,"lng":13.6963,"label":"B"}');
     fails := fails + 1; out := out || ' FAIL:blocked-can-book';
   exception when others then n := n + 1;
   end;
