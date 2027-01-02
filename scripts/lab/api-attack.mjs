@@ -34,9 +34,11 @@ for (const u of [API, DB]) {
 // of failing; it must be removed from this list by the pull request that fixes it.
 // Tables that signed-in users may write directly, with the reason. Each one's rows are in the
 // protected snapshot (lab.snap), so the attacks above prove that only an admin can change them.
-const DIRECT_WRITE = {
-  ai_settings: "the admin console saves the assistant settings directly; RLS policy \"ai settings admin\" allows only is_admin()",
-};
+// Tables signed-in users may write directly (none since Phase 8: the AI settings go through admin_set_ai).
+const DIRECT_WRITE = {};
+// admin_* functions any signed-in account may call: they answer only about the caller
+// (admin_me: "am I an admin?"; admin_accept_invite: false unless the caller's confirmed address was invited).
+const ADMIN_SELF = new Set(["admin_me", "admin_accept_invite"]);
 const KNOWN = new Map([
   // ["check name", "P6-x"],
 ]);
@@ -284,7 +286,7 @@ const A_IDS = { trip: T1, parcel: P1, rental: RR1, user: A, profile: A_PROFILE, 
         const l = leaked(r.text);
         if (l.length) check(false, `access: ${tag} returns A's private data`, l.join(","));
         if (r.status >= 500 || r.status === 0) check(false, `access: ${tag} answers ${r.status || r.text}`, r.text.slice(0, 160));
-        if (f.name.startsWith("admin_") && r.status < 400) check(false, `access: ${tag} is allowed (admin only)`, `HTTP ${r.status}`);
+        if (f.name.startsWith("admin_") && !ADMIN_SELF.has(f.name) && r.status < 400) check(false, `access: ${tag} is allowed (admin only)`, `HTTP ${r.status}`);
         const after = snap();
         if (after !== base) {
           check(false, `access: ${tag} changed A's data, R's listing or admin data`, `HTTP ${r.status}`);

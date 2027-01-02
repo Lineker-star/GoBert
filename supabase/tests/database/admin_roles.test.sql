@@ -103,7 +103,7 @@ begin
       r := pg_temp.try(q);
       perform set_config('role', 'postgres', true);
       insert into matrix values (f.fn, f.sig, c.who,
-        c.role = 'super_admin' or c.role = any ((select roles from expected where fn = f.fn)), r);
+        coalesce(c.role = 'super_admin' or c.role = any ((select roles from expected where fn = f.fn)::text[]), false), r);
     end loop;
   end loop;
 end $$;
