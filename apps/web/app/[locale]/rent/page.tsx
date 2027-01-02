@@ -11,6 +11,7 @@ import { RateCard } from "@/components/reviews/Reviews";
 import { CityButton } from "@/components/city/CityPicker";
 import { useCity } from "@/lib/city";
 import { useErrorText } from "@/lib/errors";
+import { useRequestKey } from "@/lib/request-key";
 import { useAuth } from "@/lib/auth";
 import { ApiError, createRentalRequest, getRentalRequest, getRentals } from "@/lib/api";
 import type { RentalRequest, RentalVehicle } from "@/lib/mock-store";
@@ -107,6 +108,8 @@ export default function RentPage() {
     setEnd(today);
   };
 
+  // Same rental asked again (double tap, retry on a weak network) = same key = one request.
+  const requestKey = useRequestKey(JSON.stringify([selected?.id ?? null, start, end, withDriver]));
   const submit = async () => {
     if (!selected) return;
     if (!start || !end || nDays === 0) return setError(t("rent.invalidDates"));
@@ -128,7 +131,9 @@ export default function RentPage() {
         start_date: start,
         end_date: end,
         with_driver: withDriver,
+        client_key: requestKey.get(),
       });
+      requestKey.reset();
       setRequest(r);
       setSelected(null);
     } catch (e) {

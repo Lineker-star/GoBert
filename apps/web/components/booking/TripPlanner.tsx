@@ -26,6 +26,7 @@ import { useCity } from "@/lib/city";
 import { landmarksFor } from "@/lib/constants";
 import { directoryHref, vehicleFromQuery } from "@/lib/vehicle-param";
 import { useErrorText } from "@/lib/errors";
+import { useRequestKey } from "@/lib/request-key";
 import { formatKm, formatXAF } from "@/lib/format";
 import type { PublicProvider, ServiceKey } from "@/lib/mock-store";
 
@@ -225,6 +226,10 @@ export default function TripPlanner() {
 
   const directRider = rider && rider.vehicle?.type === vehicle ? rider : null;
 
+  // Same trip asked again (double tap, retry on a weak network) = same key = one booking.
+  const requestKey = useRequestKey(
+    JSON.stringify([vehicle, pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng, payment, directRider?.id ?? null, forOther]),
+  );
   const book = async () => {
     if (!pickup || !dropoff) return;
     if (forOther && (otherName.trim().length < 2 || otherPhone.replace(/\D/g, "").length < 9)) return setError(t("planner.otherRequired"));
@@ -261,7 +266,9 @@ export default function TripPlanner() {
         payment_method: payment,
         notes: notes.trim() || undefined,
         quote_id: quote.quote_id,
+        client_key: requestKey.get(),
       });
+      requestKey.reset();
       router.push(`/${locale}/booking?id=${b.id}`);
     } catch (e) {
       if (e instanceof ApiError && isQuoteError(e.payload?.error)) {

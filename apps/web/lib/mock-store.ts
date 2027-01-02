@@ -158,6 +158,10 @@ export type MockBooking = {
   city?: string | null;
   /** Rider the customer asked for (has the request first for 45 seconds). */
   requested_provider?: string | null;
+  /** Passenger only, until the trip starts: the 4 digits the rider types to start. */
+  start_pin?: string | null;
+  /** null = not started; true = started with the PIN; false = started without it. */
+  pin_verified?: boolean | null;
   requested_provider_name?: string | null;
   /** Rider view: this request was made to you, and how far the pickup is. */
   direct?: boolean;

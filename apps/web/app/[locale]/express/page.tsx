@@ -12,6 +12,7 @@ import { compressImage } from "@/lib/image-compress";
 import { useCity } from "@/lib/city";
 import { inServiceArea } from "@/lib/cities";
 import { useErrorText } from "@/lib/errors";
+import { useRequestKey } from "@/lib/request-key";
 import { reverseGeocode } from "@/lib/geocode";
 import { formatDate, formatXAF } from "@/lib/format";
 import type { ExpressParcel, ParcelSize } from "@/lib/mock-store";
@@ -104,6 +105,8 @@ export default function ExpressPage() {
     }
   };
 
+  // Same parcel sent again (double tap, retry on a weak network) = same key = one parcel.
+  const requestKey = useRequestKey(JSON.stringify([from?.lat, from?.lng, to?.lat, to?.lng, size, receiverPhone.trim()]));
   const submit = async () => {
     if (!senderName.trim() || !receiverName.trim()) return setError(t("express.namesRequired"));
     if (senderPhone.replace(/\D/g, "").length < 8 || receiverPhone.replace(/\D/g, "").length < 8) return setError(t("express.phonesRequired"));
@@ -128,7 +131,9 @@ export default function ExpressPage() {
         size,
         notes: notes.trim() || undefined,
         photo,
+        client_key: requestKey.get(),
       });
+      requestKey.reset();
       setParcel(p);
       setParcelId(p.id);
       window.history.replaceState(null, "", `/${locale}/express?id=${p.id}`);

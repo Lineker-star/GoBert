@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { Activity, Bot, LayoutDashboard, LogOut, Menu, ShieldCheck, Users, X, UserPlus, Banknote, ScrollText, MapPinned, Star } from "lucide-react";
+import { Activity, Bot, LayoutDashboard, LogOut, Menu, ShieldCheck, Users, X, UserPlus, Banknote, ScrollText, MapPinned, Star, Flag } from "lucide-react";
 import { checkAdminSession, adminSignOut } from "@/lib/supabase";
 import { getCounts } from "@/lib/admin-api";
 import { cx } from "./ui";
@@ -16,6 +16,7 @@ const NAV = [
   { href: "/users", label: "Utilisateurs", Icon: Users },
   { href: "/activity", label: "Activité", Icon: Activity },
   { href: "/reviews", label: "Avis des clients", Icon: Star },
+  { href: "/flags", label: "Signalements", Icon: Flag },
   { href: "/cities", label: "Villes", Icon: MapPinned },
   { href: "/pricing", label: "Tarifs", Icon: Banknote },
   { href: "/audit", label: "Journal d'audit", Icon: ScrollText },

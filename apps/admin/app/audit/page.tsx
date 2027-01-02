@@ -28,6 +28,11 @@ const ACTION_LABEL: Record<string, string> = {
   media_edit: "Photos modifiées",
   review_hide: "Avis masqué",
   review_show: "Avis rétabli",
+  flag_dismissed: "Signalement classé",
+  flag_confirmed: "Signalement confirmé",
+  finance_settings: "Commission modifiée",
+  finance_correction: "Correction de solde",
+  finance_payment: "Paiement reçu d'un prestataire",
 };
 
 export default function AuditPage() {

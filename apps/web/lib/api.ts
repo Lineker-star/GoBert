@@ -221,6 +221,8 @@ export const createRentalRequest = (input: {
   start_date: string;
   end_date: string;
   with_driver: boolean;
+  /** Same key on a retry = the same request (lib/request-key.ts). */
+  client_key?: string;
 }) => (USE_MOCKS ? post<RentalRequest>("/api/mock/rentals", input) : sb.createRentalRequest(input));
 export const getRentalRequest = (id: string) => (USE_MOCKS ? request<RentalRequest>(`/api/mock/rentals/${id}`) : sb.getRentalRequest(id));
 export const getCustomerRentals = (userId: string) =>
@@ -263,6 +265,8 @@ export const createParcel = (input: {
   size: ParcelSize;
   notes?: string;
   photo: string | null;
+  /** Same key on a retry = the same parcel (lib/request-key.ts). */
+  client_key?: string;
 }) => (USE_MOCKS ? post<ExpressParcel>("/api/mock/express", input) : sb.createParcel(input));
 export const getParcel = (id: string, userId?: string | null) =>
   USE_MOCKS ? request<ExpressParcel>(`/api/mock/express/${id}${userId ? `?user=${q(userId)}` : ""}`) : sb.getParcel(id);

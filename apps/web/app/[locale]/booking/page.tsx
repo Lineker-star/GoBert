@@ -4,7 +4,7 @@ import { vehicleFromQuery } from "@/lib/vehicle-param";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Banknote, CircleCheck, MessageCircle, Phone, Share2, Smartphone, X } from "lucide-react";
+import { ArrowLeft, Banknote, CircleCheck, KeyRound, MessageCircle, Phone, Share2, Smartphone, X } from "lucide-react";
 import MapContainer from "@/components/map/MapContainer";
 import { Alert, Avatar, Badge, Button, Card, Input, PageLoader, RouteLine, STATUS_TONE, Textarea, cx } from "@/components/ui/primitives";
 import { ServiceIcon } from "@/components/ui/brand";
@@ -20,6 +20,7 @@ import { FareBreakdown, NightBadge, PriceSkeleton } from "@/components/booking/F
 import { RIDER_VEHICLES, type RiderVehicle } from "@/lib/domain";
 import { useCity } from "@/lib/city";
 import { useErrorText } from "@/lib/errors";
+import { useRequestKey } from "@/lib/request-key";
 import { formatKm, formatXAF, whatsappLink } from "@/lib/format";
 import { getRoute } from "@/lib/routing";
 
@@ -80,6 +81,8 @@ export default function BookingPage() {
 
   const { booking } = useBooking(bookingId);
   const estimate = estimates[vehicle];
+  // Same trip asked again (double tap, retry on a weak network) = same key = one booking.
+  const requestKey = useRequestKey(JSON.stringify([vehicle, pickup.lat, pickup.lng, dropoff?.lat, dropoff?.lng, payment]));
 
   const confirm = useCallback(async () => {
     if (!dropoff) return;
@@ -111,7 +114,9 @@ export default function BookingPage() {
         payment_method: payment,
         notes: notes.trim() || undefined,
         quote_id: quote.quote_id,
+        client_key: requestKey.get(),
       });
+      requestKey.reset();
       setBookingId(b.id);
       router.replace(`/${locale}/booking?id=${b.id}`);
     } catch (e) {
@@ -123,7 +128,7 @@ export default function BookingPage() {
     } finally {
       setCreating(false);
     }
-  }, [dropoff, user, session, signInAnonymous, profile, guestPhone, vehicle, pickup, payment, notes, router, locale, errorText, bookable, refreshQuote, t]);
+  }, [dropoff, user, session, signInAnonymous, profile, guestPhone, vehicle, pickup, payment, notes, router, locale, errorText, bookable, refreshQuote, t, requestKey]);
 
   const cancel = async () => {
     if (!bookingId) return;
@@ -357,6 +362,18 @@ export default function BookingPage() {
               <Badge tone={STATUS_TONE[booking.status]}>{t(`booking.status.${booking.status}`)}</Badge>
             </div>
             <Stepper current={booking.status} />
+            {booking.start_pin && (
+              <Card className="flex items-center gap-4 border-2 border-green/40 p-4" role="status">
+                <KeyRound className="w-6 h-6 shrink-0 text-green" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold">{t("booking.pin.title")}</p>
+                  <p className="text-xs text-charcoal/60">{t("booking.pin.hint")}</p>
+                </div>
+                <span className="font-mono text-3xl font-extrabold tracking-[0.2em] text-charcoal" aria-label={t("booking.pin.aria", { pin: booking.start_pin.split("").join(" ") })}>
+                  {booking.start_pin}
+                </span>
+              </Card>
+            )}
             {booking.provider && (
               <Card className="p-4">
                 <div className="flex items-center gap-3">

@@ -55,7 +55,9 @@
       "media_rejected": "Your new photos were not accepted. Reason: {reason}",
       "rider_available": "A rider is now online near you. You can book now.",
       "sms_budget": "Alert: the daily limit of {limit} sign-in texts is reached. Sending resumes at midnight.",
-      "provider_reverify": "{name}'s account is on hold after {days} days without use: check their ID again before approving it."
+      "provider_reverify": "{name}'s account is on hold after {days} days without use: check their ID again before approving it.",
+      "booking_cancelled_provider": "{provider} can no longer do your trip: it is cancelled. Book again and another rider will take it.",
+      "parcel_cancelled_provider": "{provider} can no longer deliver your parcel: the request is cancelled. You can send it again."
     }
   },
   "roles": {
@@ -610,7 +612,30 @@
       "gpsDenied": "Location blocked: allow it to receive nearby trips.",
       "customerCancelled": "The customer cancelled the trip. You can receive new requests.",
       "directRequest": "A customer is asking for you!",
-      "pickupAt": "Pickup {distance} from you"
+      "pickupAt": "Pickup {distance} from you",
+      "pin": {
+        "label": "Passenger's start code",
+        "placeholder": "0000",
+        "hint": "Ask the passenger for their 4-digit code: it proves they are the right person.",
+        "wrong": "Wrong code. {left} attempt(s) left.",
+        "locked": "Too many attempts: the code is locked for this trip. You can start without it.",
+        "skip": "Start without a code",
+        "skipWarning": "Without the code, the trip is flagged for review and the passenger will not be asked for a review. Continue only if the passenger has no phone.",
+        "skipConfirm": "Start anyway",
+        "back": "Back"
+      },
+      "statement": {
+        "title": "GoBert commission",
+        "owed": "to pay",
+        "credit": "in your favour",
+        "rule": "Commission: {pct}%. Above {limit} owed, you stop receiving requests until you pay.",
+        "blocked": "You are over the limit: pay your balance to GoBert to receive requests again.",
+        "kind": {
+          "commission": "Commission",
+          "correction": "Correction",
+          "payment": "Payment received"
+        }
+      }
     },
     "business": {
       "finishTitle": "Finish your business registration",
@@ -798,7 +823,12 @@
     "tryAgain": "Try again",
     "signInToRate": "Rating riders is reserved to signed-in users. Sign in — this trip stays in your history.",
     "signInToRateCta": "Sign in to rate",
-    "lookingDirect": "{name} gets your request first. Without a quick answer, it goes to other nearby riders."
+    "lookingDirect": "{name} gets your request first. Without a quick answer, it goes to other nearby riders.",
+    "pin": {
+      "title": "Your start code",
+      "hint": "Give it to the rider when you get on: it confirms the right vehicle.",
+      "aria": "Start code: {pin}"
+    }
   },
   "rent": {
     "title": "Rent a vehicle",
@@ -1098,7 +1128,8 @@
     "outsideArea": "GoBert only works in Cameroon. Choose a place in Cameroon.",
     "cityRequired": "Choose your main town.",
     "pendingRequest": "You already have pending requests. Wait, or cancel one.",
-    "phoneRequired": "Enter a phone number the rider can call (9 digits)."
+    "phoneRequired": "Enter a phone number the rider can call (9 digits).",
+    "tripInProgress": "You already have a trip in progress. Finish it before booking another."
   },
   "push": {
     "title": "Notifications on this phone",
