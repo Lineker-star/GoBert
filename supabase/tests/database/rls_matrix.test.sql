@@ -128,6 +128,8 @@ insert into admin_invites (email, admin_role, invited_by) values ('new@example.t
 insert into finance_checks (entries, total_xaf, unbalanced_tx, ok) values (2, 0, 0, true);
 -- Phase 8 (0026): price versions and flags are reached only through functions.
 insert into pricing_versions (vehicle_type, base_fare, per_km, per_min, min_fare) values ('truck', 1000, 300, 50, 2000);
+-- Phase 8 (0027): the SMS outbox is reached only through functions.
+insert into sms_outbox (phone, body, kind) values ('237690000000', 'lab', 'provider_approved');
 
 -- ------------------------------------------------------------------ the matrix: who may see which rows
 -- :uid = caller's user id, :pid = caller's provider id, :adm = admin with 2FA.
@@ -138,7 +140,7 @@ insert into expect values
   ('sos_alerts', 'false'), ('ratings', 'false'), ('vehicles', 'false'), ('services', 'false'),
   ('fraud_flags', 'false'), ('ledger_entries', 'false'), ('finance_settings', 'false'), ('finance_checks', 'false'),
   ('approval_requests', 'false'), ('admin_invites', 'false'), ('admin_roles', 'false'), ('ai_settings', 'false'),
-  ('pricing_versions', 'false'), ('app_flags', 'false'),
+  ('pricing_versions', 'false'), ('app_flags', 'false'), ('sms_outbox', 'false'),
   ('ai_knowledge', 'true'), ('cities', 'true'), ('pricing_rules', 'true'),
   ('audit_log', ':adm'), ('contact_reveals', ':adm'),
   ('booking_offers', 'provider_id = :pid or :adm'),
