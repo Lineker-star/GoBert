@@ -456,3 +456,13 @@ verify_jwt = false
 
 [functions.push-dispatch]
 verify_jwt = false
+
+# Phase 8: nightly deletion of expired ID documents. Called by pg_cron with the database's
+# retention token, which the function checks through the database, so no JWT.
+[functions.doc-retention]
+verify_jwt = false
+
+# Phase 8: texts applicants the result of their verification. Called by pg_cron with the
+# database's notify token, which the function checks through the database, so no JWT.
+[functions.notify-sms]
+verify_jwt = false

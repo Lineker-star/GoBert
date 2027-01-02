@@ -19,7 +19,8 @@ echo "::add-mask::$SERVICE_KEY"
 export DB_URL
 scripts/lab/guard.sh "$SUPABASE_URL" "$DB_URL"
 
-printf 'ADMIN_ORIGINS=http://localhost:3001\n' > "$RUNNER_TEMP/lab-fn.env"
+# The result SMS go to a fake gateway that admin-lab.mjs runs on this machine (port 9998).
+printf 'ADMIN_ORIGINS=http://localhost:3001\nSMSGATE_USERNAME=lab\nSMSGATE_PASSWORD=lab\nSMSGATE_URL=http://host.docker.internal:9998/3rdparty/v1/message\n' > "$RUNNER_TEMP/lab-fn.env"
 export FN_LOG="$RUNNER_TEMP/fn.log"
 supabase functions serve --env-file "$RUNNER_TEMP/lab-fn.env" > "$FN_LOG" 2>&1 &
 serve_pid=$!
