@@ -73,7 +73,10 @@ insert into expected values
   ('admin_undo_pricing', '{}', true), ('admin_flags', '{}', false), ('admin_set_flag', '{}', true), ('admin_retention', '{}', false),
   -- 0027
   ('admin_check_document', '{verifier}', false), ('admin_duplicates', '{support,verifier}', false),
-  ('admin_expiring_documents', '{support,verifier}', false), ('admin_sms_outbox', '{support,verifier}', false);
+  ('admin_expiring_documents', '{support,verifier}', false), ('admin_sms_outbox', '{support,verifier}', false),
+  -- 0028
+  ('admin_incidents', '{support}', false), ('admin_incident', '{support}', false), ('admin_update_incident', '{support}', false),
+  ('admin_alerts', '{support,verifier,finance}', false);
 
 select set_eq($$ select fn, roles, reauth from private.admin_permissions $$, $$ select fn, roles, reauth from expected $$,
   'the role of every admin function is the agreed one (a change here is a change of who may do what)');
@@ -114,7 +117,7 @@ begin
   end loop;
 end $$;
 
-select is((select count(distinct sig)::int from matrix), 49, 'all 49 admin function signatures were called');
+select is((select count(distinct sig)::int from matrix), 53, 'all 53 admin function signatures were called');
 select is_empty($$ select sig || ' as ' || who || ': ' || got from matrix
                     where expect_ok and got like '42501:%' $$,
   'every allowed role gets past the role check');
