@@ -115,6 +115,12 @@ insert into storage.buckets (id, name, public) values ('provider-docs', 'provide
 insert into storage.objects (bucket_id, name) values ('provider-docs', '00000000-0000-4000-a000-000000004006/id.jpg');
 insert into sos_alerts (booking_id, user_id) values ('00000000-0000-4000-a000-000000004201', '00000000-0000-4000-a000-000000004001');
 insert into contact_reveals (user_id, provider_id, created_at) values ('00000000-0000-4000-a000-000000004001', '00000000-0000-4000-a000-000000004104', now() - interval '1 day');
+-- Phase 7 (0024): flags, ledger and finance are reached only through functions.
+insert into fraud_flags (kind, subject, provider_id) values ('pin_skipped', '00000000-0000-4000-a000-000000004004', '00000000-0000-4000-a000-000000004104');
+insert into ledger_entries (tx_id, account, provider_id, amount_xaf, kind)
+values ('00000000-0000-4000-a000-000000004901', 'rider', '00000000-0000-4000-a000-000000004104', 100, 'correction'),
+       ('00000000-0000-4000-a000-000000004901', 'adjustment', '00000000-0000-4000-a000-000000004104', -100, 'correction');
+insert into finance_checks (entries, total_xaf, unbalanced_tx, ok) values (2, 0, 0, true);
 
 -- ------------------------------------------------------------------ the matrix: who may see which rows
 -- :uid = caller's user id, :pid = caller's provider id, :adm = admin with 2FA.
@@ -123,6 +129,7 @@ insert into expect values
   ('ai_conversations', 'false'), ('ai_messages', 'false'), ('availability', 'false'), ('booking_events', 'false'),
   ('guest_transfers', 'false'), ('push_subscriptions', 'false'), ('rate_limits', 'false'), ('rentals', 'false'),
   ('sos_alerts', 'false'), ('ratings', 'false'), ('vehicles', 'false'), ('services', 'false'),
+  ('fraud_flags', 'false'), ('ledger_entries', 'false'), ('finance_settings', 'false'), ('finance_checks', 'false'),
   ('ai_knowledge', 'true'), ('cities', 'true'), ('pricing_rules', 'true'),
   ('ai_settings', ':adm'), ('audit_log', ':adm'), ('contact_reveals', ':adm'),
   ('booking_offers', 'provider_id = :pid or :adm'),
