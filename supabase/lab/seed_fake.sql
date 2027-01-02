@@ -2,7 +2,7 @@
 -- (phones +23760000xxxx, e-mails @example.test). Run it through scripts/lab/seed.sh, which
 -- refuses any database that is not on localhost.
 --   2 towns · 200 customers · 100 riders in every status · 20 businesses · 100 rental vehicles
---   2,000 trips · 300 parcels · 50 rentals · 1 admin and 1 support agent
+--   2,000 trips · 300 parcels · 50 rentals · one admin per role (super_admin, support, verifier, finance)
 begin;
 
 -- Safety net in SQL too: real GoBert data never has these fake markers missing.
@@ -21,13 +21,15 @@ end $$;
 -- ------------------------------------------------------------------ accounts
 create temp table fake_users as
   select gen_random_uuid() as id, kind, i,
-         '+23760000' || lpad((case kind when 'customer' then 0 when 'rider' then 300 when 'business' then 500 when 'admin' then 700 else 800 end + i)::text, 4, '0') as phone,
+         '+23760000' || lpad((case kind when 'customer' then 0 when 'rider' then 300 when 'business' then 500 when 'admin' then 700 when 'support' then 800 when 'verifier' then 810 else 820 end + i)::text, 4, '0') as phone,
          kind || i || '@example.test' as email
     from (select 'customer' as kind, generate_series(1, 200) as i
           union all select 'rider', generate_series(1, 100)
           union all select 'business', generate_series(1, 20)
           union all select 'admin', 1
-          union all select 'support', 1) x;
+          union all select 'support', 1
+          union all select 'verifier', 1
+          union all select 'finance', 1) x;
 
 insert into auth.users (instance_id, id, aud, role, email, phone, is_anonymous, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000', id, 'authenticated', 'authenticated', email, substr(phone, 2), false, now() - (i || ' days')::interval, now()
@@ -35,11 +37,13 @@ select '00000000-0000-0000-0000-000000000000', id, 'authenticated', 'authenticat
 
 insert into profiles (user_id, role, provider_kind, full_name, phone, email, city, language)
 select u.id,
-       case u.kind when 'customer' then 'passenger' when 'admin' then 'admin' when 'support' then 'support' else 'provider' end::user_role,
+       case when u.kind = 'customer' then 'passenger' when u.kind in ('admin', 'support', 'verifier', 'finance') then 'admin' else 'provider' end::user_role,
        case u.kind when 'rider' then 'rider' when 'business' then 'business' end::provider_kind,
        'Test ' || initcap(u.kind) || ' ' || u.i, u.phone, u.email,
        (select name from towns where n = 1 + u.i % 2), case when u.i % 3 = 0 then 'en' else 'fr' end
   from fake_users u;
+insert into admin_roles (user_id, role)
+select id, case kind when 'admin' then 'super_admin' else kind end from fake_users where kind in ('admin', 'support', 'verifier', 'finance');
 
 -- ------------------------------------------------------------------ riders (every status) and businesses
 create temp table fake_providers as

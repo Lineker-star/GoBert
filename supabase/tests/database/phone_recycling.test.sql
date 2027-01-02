@@ -14,6 +14,7 @@ insert into profiles (user_id, role, provider_kind, full_name, phone)
 select id, case right(id::text, 2) when '04' then 'passenger' when '09' then 'admin' else 'provider' end::user_role,
        case when right(id::text, 2) in ('04', '09') then null else 'rider' end::provider_kind, 'Test ' || right(id::text, 2), '+' || phone
   from auth.users where id::text like '00000000-0000-4000-a000-0000000070%';
+insert into admin_roles (user_id, role) values ('00000000-0000-4000-a000-000000007009', 'super_admin');
 insert into providers (id, owner_user_id, profile_id, kind, display_name, verification_status, phone, city_name, is_online, last_seen_at)
 select ('00000000-0000-4000-a000-0000000071' || x)::uuid, ('00000000-0000-4000-a000-0000000070' || x)::uuid,
        (select id from profiles where user_id = ('00000000-0000-4000-a000-0000000070' || x)::uuid),
@@ -49,7 +50,7 @@ select is((select count(*)::int from notifications where user_id = '00000000-000
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000007001","role":"authenticated","aal":"aal1"}', true);
 select is(set_online(true, 4.578, 13.685), false, 'the held rider cannot go online');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000007009","role":"authenticated","aal":"aal2"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000007009","role":"authenticated","aal":"aal2","amr":[{"method":"totp","timestamp":9999999999}]}', true);
 select ok(admin_decide('00000000-0000-4000-a000-000000007101', 'approve'), 'an admin approves after checking the ID');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000007001","role":"authenticated","aal":"aal1"}', true);
 select is(set_online(true, 4.578, 13.685), true, 'then the rider can go online again');
