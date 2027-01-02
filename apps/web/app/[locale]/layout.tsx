@@ -7,6 +7,7 @@ import { AuthProvider } from "@/lib/auth";
 import { CityProvider } from "@/lib/city";
 import ServiceWorkerRegistrar from "@/components/ServiceWorkerRegistrar";
 import OfflineBanner from "@/components/home/OfflineBanner";
+import MaintenanceBanner from "@/components/MaintenanceBanner";
 import "../globals.css";
 
 // Fonts live in the repo (app/fonts, SIL Open Font License): builds no longer download them from
@@ -74,6 +75,7 @@ export default async function LocaleLayout({ children, params }: { children: Rea
           <AuthProvider>
             <CityProvider>
               <OfflineBanner />
+              <MaintenanceBanner />
               {children}
             </CityProvider>
           </AuthProvider>

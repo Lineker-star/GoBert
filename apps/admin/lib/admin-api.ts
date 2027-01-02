@@ -429,3 +429,68 @@ export const financeAdjust = (providerId: string, amount: number, kind: "correct
   rpcResult("finance_adjust", { p_provider: providerId, p_amount: amount, p_kind: kind, p_reason: reason });
 export const setFinanceSettings = (pct: number, limit: number, approvalOver: number) =>
   rpcResult("admin_set_finance", { p_commission_pct: pct, p_debt_limit_xaf: limit, p_approval_over_xaf: approvalOver });
+
+// ------------------------------------------------------------------ Phase 8 tools (migration 0026)
+
+export type Live = {
+  at: string;
+  online_riders: number;
+  open_requests: number;
+  active_trips: number;
+  requests_24h: number;
+  unanswered_24h: number;
+  unanswered_rate_24h: number | null;
+  avg_wait_s_24h: number | null;
+  revenue_today_xaf: number;
+  completed_today: number;
+  pending_verifications: number;
+  open_flags: number;
+  pending_approvals: number;
+};
+export const getLive = () => rpc<Live>("admin_live").catch(() => null);
+
+export type PriceVersion = PricingRule & {
+  id: string;
+  effective_from: string;
+  note: string | null;
+  undo_of: string | null;
+  created_at: string;
+  created_by_name: string | null;
+  cancelled_at: string | null;
+};
+export type PriceBook = { vehicle_type: string; current: PricingRule; current_id: string | null; versions: PriceVersion[] };
+
+export async function getPriceBook(): Promise<PriceBook[] | null> {
+  if (USE_MOCKS) return null;
+  const rows = await rpc<PriceBook[]>("admin_pricing").catch(() => null);
+  return rows?.map((b) => ({
+    ...b,
+    current: { ...b.current, vehicle_type: b.vehicle_type, night_multiplier: Number(b.current.night_multiplier ?? 1) },
+    versions: b.versions.map((v) => ({ ...v, vehicle_type: b.vehicle_type, night_multiplier: Number(v.night_multiplier) })),
+  })) ?? null;
+}
+
+/** A price change now (from = null) or at a later date. */
+export async function schedulePricing(r: PricingRule, from: string | null, note: string) {
+  if (USE_MOCKS) return { ok: false, error: "Disponible uniquement avec Supabase" } as Result;
+  return rpcResult("admin_schedule_pricing", {
+    p_vtype: r.vehicle_type,
+    p_base: r.base_fare,
+    p_per_km: r.per_km,
+    p_per_min: r.per_min,
+    p_min: r.min_fare,
+    p_night: r.night_multiplier,
+    p_from: from,
+    p_note: note || null,
+  });
+}
+
+export const undoPricing = (id: string, reason: string) => rpcResult("admin_undo_pricing", { p_version: id, p_reason: reason });
+
+export type AppFlag = { key: "maintenance" | "rides" | "rentals" | "parcels"; enabled: boolean; payload: { message_fr?: string; message_en?: string }; updated_at: string; updated_by_name: string | null };
+export const getAppFlags = () => rpc<AppFlag[]>("admin_flags").catch(() => null);
+export const setAppFlag = (key: AppFlag["key"], enabled: boolean, payload: AppFlag["payload"] | null, reason: string) =>
+  rpcResult("admin_set_flag", { p_key: key, p_enabled: enabled, p_payload: payload, p_reason: reason });
+
+export type Retention = { rule: { rejected_days: number; account_deleted_days: number }; due: number; purged_30d: number; kept: number };
+export const getRetention = () => rpc<Retention>("admin_retention").catch(() => null);
