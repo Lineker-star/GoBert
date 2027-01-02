@@ -62,6 +62,8 @@ export function adminErrorMessage(e: Err): string {
       return "Le numéro doit compter 4 à 40 lettres ou chiffres.";
     case "expires_on":
       return "Date d'expiration invraisemblable.";
+    case "resolution":
+      return "Écrivez la résolution (5 caractères minimum) : le client la reçoit.";
     default:
       return e.message ?? "Erreur";
   }

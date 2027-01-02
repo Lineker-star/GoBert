@@ -57,7 +57,10 @@
       "sms_budget": "Alert: the daily limit of {limit} sign-in texts is reached. Sending resumes at midnight.",
       "provider_reverify": "{name}'s account is on hold after {days} days without use: check their ID again before approving it.",
       "booking_cancelled_provider": "{provider} can no longer do your trip: it is cancelled. Book again and another rider will take it.",
-      "parcel_cancelled_provider": "{provider} can no longer deliver your parcel: the request is cancelled. You can send it again."
+      "parcel_cancelled_provider": "{provider} can no longer deliver your parcel: the request is cancelled. You can send it again.",
+      "incident_received": "Your report {ref} was received. The GoBert team is on it.",
+      "incident_resolved": "Your report {ref} was handled: {resolution}",
+      "sos_alert": "🚨 SOS alert {ref}: open the GoBert console now."
     }
   },
   "roles": {
@@ -1162,5 +1165,24 @@
   },
   "maintenance": {
     "label": "Notice"
+  },
+  "safety": {
+    "sos": "SOS: alert GoBert and call 117",
+    "sosHint": "Alerts the GoBert team with your position, then calls the police (117).",
+    "sosSent": "Alert sent to the GoBert team.",
+    "sosFailed": "The alert could not be sent: the call to 117 opens anyway.",
+    "report": "Report a problem",
+    "kindLabel": "Kind of problem",
+    "describe": "Describe what happened (at least 10 characters)",
+    "send": "Send",
+    "cancel": "Cancel",
+    "reported": "Thank you, your report was sent. The GoBert team will answer in the app.",
+    "kind": {
+      "dispute": "Dispute about the price or the trip",
+      "safety": "Dangerous behaviour",
+      "lost_item": "Lost item",
+      "accident": "Accident",
+      "other": "Other"
+    }
   }
 }

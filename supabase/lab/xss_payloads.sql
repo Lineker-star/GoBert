@@ -9,6 +9,13 @@ select 'trip', b.id, b.provider_id, b.passenger_user, 'gobertxss"><img src=x one
   from bookings b where b.status = 'completed' and b.provider_id is not null
  order by b.created_at desc limit 5
 on conflict do nothing;
+-- Incidents (0028): an open SOS (the console alarm shows on every page) and a dispute with a note.
+insert into incidents (kind, booking_id, provider_id, reporter, reporter_side, description, priority, lat, lng)
+select k.kind, b.id, b.provider_id, b.passenger_user, 'customer', k.descr, k.prio, 4.5786, 13.6846
+  from (select * from bookings where passenger_user is not null and provider_id is not null order by created_at desc limit 1) b,
+       (values ('sos', 'SOS', 'urgent'), ('dispute', 'gobertxss<img src=x onerror=alert(8)>', 'normal')) k(kind, descr, prio);
+insert into incident_notes (incident_id, body)
+select id, 'gobertxss<svg onload=alert(9)>' from incidents where kind = 'dispute' limit 1;
 
 do $$
 declare

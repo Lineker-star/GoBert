@@ -33,6 +33,7 @@ import { dayInDouala, formatDate, formatKm, formatXAF, todayISO, whatsappLink } 
 import { Alert, Badge, Button, Card, EmptyState, Input, PageLoader, RouteLine, STATUS_TONE, SectionTitle, Stat, cx } from "@/components/ui/primitives";
 import { VEHICLE_ICON } from "@/components/ui/brand";
 import { VerificationPanel } from "./VerificationPanel";
+import { ReportProblem, SosButton } from "@/components/booking/SafetyActions";
 import type { ExpressParcel, MockProvider } from "@/lib/mock-store";
 
 const REQUEST_TIMEOUT_S = 30;
@@ -377,6 +378,10 @@ function ApprovedRider({ provider, onChange }: { provider: MockProvider; onChang
                 {current.payment_method === "cash" ? t("dashboard.rider.completeCash", { amount: formatXAF(current.fare_estimate_xaf, locale) }) : t("dashboard.rider.complete")}
               </Button>
             )}
+          </div>
+          <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-start">
+            <SosButton bookingId={current.id} />
+            <ReportProblem bookingId={current.id} />
           </div>
         </Card>
       )}

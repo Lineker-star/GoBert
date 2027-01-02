@@ -380,3 +380,10 @@ export const incomingRequests = () => rpc<MockBooking[]>("incoming_requests");
 /** Knowledge search for the assistant (no AI needed). Visitors may call it. */
 export const searchKnowledge = (question: string, locale: string) =>
   rpc<KnowledgeHit[] | null>("search_knowledge", { p_query: question, p_locale: locale, p_limit: 3 });
+
+// ---------------------------------------------------------------- safety (Phase 8)
+export type IncidentKind = "dispute" | "safety" | "lost_item" | "accident" | "other";
+export const reportIncident = (bookingId: string, kind: IncidentKind, description: string) =>
+  rpc<string>("report_incident", { p_booking: bookingId, p_kind: kind, p_description: description });
+export const raiseSos = (bookingId: string, at: LatLng | null) =>
+  rpc<string>("raise_sos", { p_booking: bookingId, p_lat: at?.lat ?? null, p_lng: at?.lng ?? null });

@@ -24,10 +24,10 @@ const DIR = process.env.ADMIN_SESSIONS_DIR ?? "";
 const PROVIDER = process.env.XSS_PROVIDER_ID ?? "";
 
 const ALL = ["/overview", "/providers", "/providers/new", "/users", "/activity", "/reviews", "/flags", "/approvals",
-  "/finance", "/pricing", "/cities", "/ai", "/system", "/audit", "/admins", "/account"];
+  "/finance", "/pricing", "/cities", "/ai", "/system", "/incidents", "/audit", "/admins", "/account"];
 const OPEN: Record<string, string[]> = {
   super_admin: ALL,
-  support: ["/overview", "/providers", "/users", "/activity", "/reviews", "/flags", "/approvals", "/account"],
+  support: ["/overview", "/incidents", "/providers", "/users", "/activity", "/reviews", "/flags", "/approvals", "/account"],
   verifier: ["/overview", "/providers", "/providers/new", "/users", "/activity", "/flags", "/approvals", "/account"],
   finance: ["/overview", "/activity", "/finance", "/approvals", "/account"],
 };

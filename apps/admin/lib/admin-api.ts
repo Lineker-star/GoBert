@@ -458,6 +458,8 @@ export type Live = {
   pending_verifications: number;
   open_flags: number;
   pending_approvals: number;
+  open_incidents?: number;
+  open_sos?: number;
 };
 export const getLive = () => rpc<Live>("admin_live").catch(() => null);
 
@@ -520,3 +522,63 @@ export const getExpiringDocuments = (days = 30) => rpc<ExpiringDoc[]>("admin_exp
 
 export type OutboxSms = { id: string; kind: string; status: "pending" | "sending" | "sent" | "failed" | "skipped"; body: string; phone: string; created_at: string; sent_at: string | null; error: string | null };
 export const getSmsOutbox = (providerId: string) => rpc<OutboxSms[]>("admin_sms_outbox", { p_provider: providerId }).catch(() => null);
+
+// ------------------------------------------------------------------ incidents and SOS (0028)
+
+export type IncidentKind = "sos" | "dispute" | "safety" | "lost_item" | "accident" | "other";
+export type IncidentStatus = "open" | "in_progress" | "resolved" | "closed";
+export type Incident = {
+  id: string;
+  kind: IncidentKind;
+  status: IncidentStatus;
+  priority: "normal" | "high" | "urgent";
+  description: string | null;
+  reporter_side: "customer" | "provider" | null;
+  reporter_name: string | null;
+  reporter_phone: string | null;
+  booking_id: string | null;
+  provider_id: string | null;
+  provider_name: string | null;
+  assigned_to_name: string | null;
+  assigned_to_me: boolean | null;
+  resolution: string | null;
+  lat: number | null;
+  lng: number | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+};
+export type IncidentDetail = Incident & {
+  booking: {
+    id: string;
+    status: string;
+    vehicle_type: string | null;
+    pickup: string | null;
+    dropoff: string | null;
+    fare_xaf: number | null;
+    created_at: string;
+    passenger_name: string | null;
+    passenger_phone: string | null;
+    provider_phone: string | null;
+  } | null;
+  notes: { id: string; body: string; at: string; author: string | null }[];
+  others: { id: string; kind: IncidentKind; status: IncidentStatus; created_at: string }[];
+};
+export type Alerts = { sos_open: number; sos_latest_at: string | null; incidents_open: number };
+
+/** status: "active" (open and in progress), "all", or one status. */
+export const getIncidents = (status: "active" | "all" | IncidentStatus = "active") =>
+  rpc<Incident[]>("admin_incidents", { p_status: status });
+export const getIncident = (id: string) => rpc<IncidentDetail | null>("admin_incident", { p_id: id });
+export const getAlerts = () => rpc<Alerts>("admin_alerts");
+export const updateIncident = (
+  id: string,
+  change: { status?: IncidentStatus; take?: boolean; note?: string; resolution?: string },
+) =>
+  rpcResult("admin_update_incident", {
+    p_id: id,
+    p_status: change.status ?? null,
+    p_take: change.take ?? false,
+    p_note: change.note ?? null,
+    p_resolution: change.resolution ?? null,
+  });

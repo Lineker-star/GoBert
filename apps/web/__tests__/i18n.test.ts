@@ -31,7 +31,7 @@ describe("i18n", () => {
     const services = ["moto", "ride", "express", "cargo", "rent", "logistics", "travel", "moving"];
     const statuses = ["requested", "accepted", "arriving", "in_progress", "completed", "cancelled", "expired", "confirmed", "declined", "active", "in_transit", "delivered", "pending", "approved", "rejected", "changes_requested", "suspended"];
     const verif = ["pending", "approved", "changes_requested", "rejected", "suspended"];
-    const notif = ["provider_submitted", "provider_approved", "provider_rejected", "provider_changes_requested", "provider_suspended", "booking_accepted", "rental_requested", "rental_confirmed", "rental_declined", "parcel_accepted", "parcel_delivered", "parcel_code_locked", "rate_request", "review_received", "media_approved", "media_rejected"];
+    const notif = ["provider_submitted", "provider_approved", "provider_rejected", "provider_changes_requested", "provider_suspended", "booking_accepted", "rental_requested", "rental_confirmed", "rental_declined", "parcel_accepted", "parcel_delivered", "parcel_code_locked", "rate_request", "review_received", "media_approved", "media_rejected", "incident_received", "incident_resolved", "sos_alert"];
     const required = [
       ...services.flatMap((s) => [`services.${s}.name`, `services.${s}.desc`]),
       ...["customer", "rider", "business"].flatMap((r) => ["label", "short", "title", "desc", "cta", "point1", "point2", "point3"].map((k) => `roles.${r}.${k}`)),

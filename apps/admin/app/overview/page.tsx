@@ -72,6 +72,13 @@ function OverviewPage() {
     { label: "Revenu du jour", value: live ? fcfa(live.revenue_today_xaf) : "—", sub: live ? `${live.completed_today} course(s) terminée(s)` : "", href: "/activity" },
     { label: "Dossiers à vérifier", value: live?.pending_verifications ?? "—", href: "/providers?status=pending", alert: (live?.pending_verifications ?? 0) > 0 },
     { label: "Signalements ouverts", value: live?.open_flags ?? "—", href: "/flags", alert: (live?.open_flags ?? 0) > 0 },
+    {
+      label: "Incidents ouverts",
+      value: live?.open_incidents ?? "—",
+      sub: live?.open_sos ? `dont ${live.open_sos} SOS` : "",
+      href: "/incidents",
+      alert: (live?.open_incidents ?? 0) > 0,
+    },
   ];
 
   return (
@@ -87,7 +94,7 @@ function OverviewPage() {
           <h2 className="text-sm font-bold">En direct</h2>
           <span className="text-xs text-charcoal/45">{live ? `mis à jour à ${new Date(live.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "chargement…"}</span>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-9">
           {liveTiles.map((t) => (
             <Link key={t.label} href={t.href} className={`rounded-xl px-3 py-2 transition hover:bg-ivory ${t.alert ? "bg-orange/10" : ""}`}>
               <p className="text-xl font-extrabold">{t.value}</p>
