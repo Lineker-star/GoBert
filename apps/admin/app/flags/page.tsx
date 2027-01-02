@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
@@ -26,7 +27,7 @@ function details(f: FraudFlag): string {
   return "";
 }
 
-export default function FlagsPage() {
+function FlagsPage() {
   const [status, setStatus] = useState<(typeof FILTERS)[number]["key"]>("open");
   const [flags, setFlags] = useState<FraudFlag[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -166,3 +167,5 @@ export default function FlagsPage() {
     </AdminShell>
   );
 }
+
+export default withRole(FlagsPage);

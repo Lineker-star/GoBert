@@ -3,6 +3,8 @@ import { useState } from "react";
 import { AlertTriangle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { cx } from "@/components/ui";
 import { setVisibility, type Provider } from "@/lib/admin-api";
+import { CAN } from "@/lib/roles";
+import { useAdmin } from "@/lib/supabase";
 
 /** Only profiles without an account can be shown/hidden; people with an account are suspended instead. */
 export const canToggle = (p: Provider) => !p.owner_user_id;
@@ -48,6 +50,8 @@ export function VisibilityButton({
   const targets = providers.filter((p) => canToggle(p) && isShown(p) !== show);
   const demo = targets.filter((p) => p.is_demo);
   const Icon = show ? Eye : EyeOff;
+  // Showing and hiding listings is a verifier's job (admin_set_visibility); others do not see it.
+  const allowed = CAN.editProvider(useAdmin()?.role ?? null);
 
   const run = async () => {
     setBusy(true);
@@ -58,7 +62,8 @@ export function VisibilityButton({
     setBusy(false);
     setConfirming(false);
     if (!r.ok) return onDone(r.error === "network" ? "Serveur injoignable. Rien n'a été modifié." : `Échec : ${r.error ?? "erreur inconnue"}`, false);
-    const n = Number(r.data ?? 0);
+    if (r.pending) return onDone(`Plus de 20 profils à la fois : demande envoyée en « Validations », un second administrateur doit valider.`, true);
+    const n = Number(r.changed ?? r.data ?? 0);
     const s = n > 1 ? "s" : "";
     const pending = show ? targets.filter((p) => p.verification_status !== "approved").length : 0;
     onDone(
@@ -67,6 +72,7 @@ export function VisibilityButton({
     );
   };
 
+  if (!allowed) return null;
   return (
     <>
       <button

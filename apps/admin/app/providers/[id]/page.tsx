@@ -1,7 +1,8 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Ban, Check, FileText, Loader2, MessageCircle, Pencil, Phone, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, Ban, Check, FileText, Loader2, Lock, MessageCircle, Pencil, Phone, ShieldCheck, X } from "lucide-react";
 import AdminShell from "@/components/AdminShell";
 import {
   BUSINESS_LABEL,
@@ -18,7 +19,9 @@ import {
 import Link from "next/link";
 import { Photo, PhotosCard, ProviderAvatar } from "@/components/Photos";
 import { DemoBadge, VisibilityBadge, VisibilityButton, canToggle, isShown } from "@/components/Visibility";
-import { decide, documentUrl, getProviderDetail, type Decision, type Doc, type ProviderDetail } from "@/lib/admin-api";
+import { decide, getProviderDetail, openDocument, type Decision, type Doc, type ProviderDetail } from "@/lib/admin-api";
+import { allowedDecisions, CAN } from "@/lib/roles";
+import { useAdmin } from "@/lib/supabase";
 
 const DAYS = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -43,9 +46,15 @@ const CHECKLIST: Record<string, string[]> = {
     "Les photos montrent bien l'entreprise, ses véhicules ou son service",
   ],
 };
+const DECISION_BUTTON: Record<Decision, { tone: "green" | "orange" | "red" | "grey"; icon: React.ElementType; label: string }> = {
+  approve: { tone: "green", icon: Check, label: "Approuver" },
+  request_changes: { tone: "orange", icon: Pencil, label: "Demander modifs" },
+  reject: { tone: "red", icon: X, label: "Rejeter" },
+  suspend: { tone: "grey", icon: Ban, label: "Suspendre" },
+};
 const DECISION_STATUS: Record<string, string> = { approve: "approved", reject: "rejected", request_changes: "changes_requested", suspend: "suspended" };
 
-export default function ProviderDetailPage() {
+function ProviderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [detail, setDetail] = useState<ProviderDetail | null | undefined>(undefined);
@@ -55,6 +64,11 @@ export default function ProviderDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ src: string; label: string } | null>(null);
+  const role = useAdmin()?.role ?? null;
+  const closePreview = () => {
+    if (preview?.src.startsWith("blob:")) URL.revokeObjectURL(preview.src); // the copy disappears with the viewer
+    setPreview(null);
+  };
 
   const load = useCallback(() => getProviderDetail(id).then((d) => setDetail(d)), [id]);
   useEffect(() => {
@@ -153,9 +167,11 @@ export default function ProviderDetailPage() {
               }}
             />
           )}
-          <Link href={`/providers/new?edit=${p.id}`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-forest px-3 text-sm font-semibold text-white hover:bg-charcoal">
+          {CAN.editProvider(role) && (
+            <Link href={`/providers/new?edit=${p.id}`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-forest px-3 text-sm font-semibold text-white hover:bg-charcoal">
             <Pencil className="w-4 h-4" /> Modifier
           </Link>
+          )}
           <a href={`tel:${p.phone}`} className="inline-flex h-10 items-center gap-2 rounded-xl border border-grey bg-white px-3 text-sm font-semibold hover:border-green/40">
             <Phone className="w-4 h-4" /> {p.phone}
           </a>
@@ -245,7 +261,17 @@ export default function ProviderDetailPage() {
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {documents.map((d) => (
-                  <DocThumb key={d.id} doc={d} onOpen={(src) => setPreview({ src, label: DOC_LABEL[d.type] ?? d.type })} />
+                  <DocThumb
+                    key={d.id}
+                    doc={d}
+                    allowed={CAN.openDocument(role)}
+                    onOpen={async () => {
+                      setError(null);
+                      const r = await openDocument(p.id, d);
+                      if (r.url) setPreview({ src: r.url, label: DOC_LABEL[d.type] ?? d.type });
+                      else setError(r.error ?? "Impossible d'ouvrir le document.");
+                    }}
+                  />
                 ))}
               </div>
             )}
@@ -305,12 +331,18 @@ export default function ProviderDetailPage() {
               className="mt-4 w-full rounded-xl border border-grey p-3 text-sm focus:outline-none focus:border-green"
             />
             {error && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <DecisionButton tone="green" icon={Check} label="Approuver" busy={busy === "approve"} disabled={!!busy || p.verification_status === "approved"} onClick={() => act("approve")} />
-              <DecisionButton tone="orange" icon={Pencil} label="Demander modifs" busy={busy === "request_changes"} disabled={!!busy} onClick={() => act("request_changes")} />
-              <DecisionButton tone="red" icon={X} label="Rejeter" busy={busy === "reject"} disabled={!!busy || p.verification_status === "rejected"} onClick={() => act("reject")} />
-              <DecisionButton tone="grey" icon={Ban} label="Suspendre" busy={busy === "suspend"} disabled={!!busy || p.verification_status === "suspended"} onClick={() => act("suspend")} />
-            </div>
+            {!CAN.decide(role) ? (
+              <p className="mt-4 rounded-xl bg-ivory px-3 py-2 text-sm text-charcoal/60">Lecture seule : seul un vérificateur ou un super admin décide.</p>
+            ) : allowedDecisions(p.verification_status).length === 0 ? (
+              <p className="mt-4 rounded-xl bg-ivory px-3 py-2 text-sm text-charcoal/60">Aucune décision possible dans cet état (le demandeur doit d&apos;abord renvoyer son dossier).</p>
+            ) : (
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                {allowedDecisions(p.verification_status).map((d) => {
+                  const b = DECISION_BUTTON[d];
+                  return <DecisionButton key={d} tone={b.tone} icon={b.icon} label={b.label} busy={busy === d} disabled={!!busy} onClick={() => act(d)} />;
+                })}
+              </div>
+            )}
             <p className="mt-3 text-xs text-charcoal/50">Chaque décision est journalisée et notifiée au demandeur. Une suspension masque immédiatement le prestataire.</p>
           </Card>
 
@@ -352,16 +384,23 @@ export default function ProviderDetailPage() {
       </div>
 
       {preview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setPreview(null)} role="dialog" aria-label={preview.label}>
-          <div className="max-h-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={closePreview} role="dialog" aria-label={preview.label}>
+          <div className={cx("max-h-full", preview.src.startsWith("blob:") ? "w-full max-w-4xl" : "max-w-3xl")} onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between text-white">
               <p className="font-bold">{preview.label}</p>
-              <button onClick={() => setPreview(null)} aria-label="Fermer" className="rounded-full bg-white/10 p-2 hover:bg-white/20">
+              <button onClick={closePreview} aria-label="Fermer" className="rounded-full bg-white/10 p-2 hover:bg-white/20">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={preview.src} alt={preview.label} className="max-h-[80vh] w-auto rounded-xl" />
+            {preview.src.startsWith("blob:") ? (
+              <>
+                <iframe src={preview.src} title={preview.label} className="h-[80vh] w-full rounded-xl bg-white" />
+                <p className="mt-2 text-xs text-white/70">Copie marquée à votre nom, consultation journalisée. Ne pas copier ni partager.</p>
+              </>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={preview.src} alt={preview.label} className="max-h-[80vh] w-auto rounded-xl" />
+            )}
           </div>
         </div>
       )}
@@ -369,28 +408,28 @@ export default function ProviderDetailPage() {
   );
 }
 
-/** Private documents are fetched through a 5-minute signed URL, only by an admin session. */
-function DocThumb({ doc, onOpen }: { doc: Doc; onOpen: (src: string) => void }) {
-  const [src, setSrc] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    documentUrl(doc).then(setSrc);
-  }, [doc]);
+/**
+ * Identity documents are opened one at a time, on request: each view is checked and logged by the
+ * database and shown as a copy stamped with the admin's name (no thumbnails, which would count as views).
+ */
+function DocThumb({ doc, allowed, onOpen }: { doc: Doc; allowed: boolean; onOpen: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
   const label = DOC_LABEL[doc.type] ?? doc.type;
   return (
     <button
       onClick={async () => {
-        const fresh = await documentUrl(doc); // re-sign: links expire after 5 minutes
-        if (fresh) onOpen(fresh);
+        setBusy(true);
+        await onOpen();
+        setBusy(false);
       }}
-      disabled={!src}
+      disabled={!allowed || busy}
+      title={allowed ? "Ouvrir (copie marquée à votre nom)" : "Réservé aux vérificateurs"}
       className="group overflow-hidden rounded-xl border border-grey text-left hover:border-green/40 disabled:opacity-60"
     >
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt={label} className="h-28 w-full object-cover transition group-hover:scale-105" />
-      ) : (
-        <span className="flex h-28 w-full items-center justify-center bg-ivory text-xs text-charcoal/45">{src === null ? "Indisponible" : "…"}</span>
-      )}
+      <span className="flex h-28 w-full flex-col items-center justify-center gap-1 bg-ivory text-xs text-charcoal/55">
+        {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Lock className="w-5 h-5 text-green" />}
+        {allowed ? "Ouvrir" : "Accès réservé"}
+      </span>
       <p className="flex items-center gap-1 px-2 py-1.5 text-xs font-semibold">
         <FileText className="w-3.5 h-3.5 text-green" /> {label}
       </p>
@@ -435,3 +474,5 @@ function DecisionButton({
     </button>
   );
 }
+
+export default withRole(ProviderDetailPage);

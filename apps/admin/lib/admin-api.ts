@@ -2,6 +2,7 @@
 // that the caller is an admin in a 2FA (aal2) session. Demo: the web app's /api/mock.
 import { supabase, USE_MOCKS } from "./supabase";
 import { compress } from "./image";
+import { adminErrorMessage, askForCode, withReauth } from "./reauth";
 
 const WEB = process.env.NEXT_PUBLIC_WEB_API_URL ?? "http://localhost:3000";
 
@@ -108,7 +109,21 @@ export type FraudFlag = {
   provider_id: string | null;
   provider_name: string | null;
 };
-export type AuditRow = { id: string; actor: string | null; actor_name: string | null; action: string; entity: string; entity_id: string | null; reason: string | null; at: string };
+export type AuditRow = {
+  id: string;
+  actor: string | null;
+  actor_name: string | null;
+  actor_role?: string | null;
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  reason: string | null;
+  diff?: Record<string, unknown> | null;
+  before?: Record<string, unknown> | null;
+  after?: Record<string, unknown> | null;
+  ip?: string | null;
+  at: string;
+};
 /** night_multiplier: applied from 22:00 to 06:00 (Douala time); 1 = no night surcharge. */
 export type PricingRule = { vehicle_type: string; base_fare: number; per_km: number; per_min: number; min_fare: number; night_multiplier: number };
 /** A price computed by the server fare engine (admin_fare_preview), with its line items. */
@@ -143,9 +158,12 @@ async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T
   return data as T;
 }
 
-async function rpcResult(fn: string, args: Record<string, unknown>): Promise<{ ok: boolean; data?: unknown; error?: string }> {
-  const { data, error } = await supabase.rpc(fn, args);
-  return error ? { ok: false, error: error.message } : { ok: data !== false, data };
+export type Result = { ok: boolean; data?: unknown; error?: string; hint?: string };
+
+/** A change: asks for a fresh authenticator code when the database needs one, then repeats it once. */
+async function rpcResult(fn: string, args: Record<string, unknown> = {}): Promise<Result> {
+  const { data, error } = await withReauth(() => supabase.rpc(fn, args));
+  return error ? { ok: false, error: adminErrorMessage(error), hint: error.hint ?? undefined } : { ok: data !== false, data };
 }
 
 // ------------------------------------------------------------------ reads
@@ -185,16 +203,41 @@ export const getFlags = async (status: "open" | "dismissed" | "confirmed" | null
   USE_MOCKS ? [] : rpc<FraudFlag[]>("admin_fraud_flags", { p_status: status, p_limit: 500 });
 export const reviewFlag = (id: string, status: "dismissed" | "confirmed", note: string) =>
   rpcResult("admin_review_flag", { p_id: id, p_status: status, p_note: note });
-export const getAuditLog = async (): Promise<AuditRow[]> => (USE_MOCKS ? [] : (await rpc<AuditRow[]>("admin_audit_log")) ?? []);
+/** Newest first; pass the time of the last row shown to get the next page. */
+export const getAuditLog = async (before?: string | null, action?: string | null): Promise<AuditRow[] | null> =>
+  USE_MOCKS ? [] : rpc<AuditRow[]>("admin_audit_log", { p_limit: 200, p_before: before ?? null, p_action: action || null });
 
-/** Signed URL (5 min) for a private verification document. */
-export async function documentUrl(doc: Doc): Promise<string | null> {
-  if (doc.data_url) return doc.data_url;
+/**
+ * A verification document, as a PDF stamped with the admin's name (supabase/functions/admin-document).
+ * Admins cannot read the private bucket: each view is checked and logged by the database, and
+ * the copy exists only in this tab (revoke the address when the viewer closes).
+ */
+export async function openDocument(providerId: string, doc: Doc): Promise<{ url?: string; error?: string }> {
+  if (doc.data_url) return { url: doc.data_url };
   const path = doc.storage_path ?? "";
-  if (path.startsWith("data:")) return path;
-  if (!path || USE_MOCKS) return null;
-  const { data } = await supabase.storage.from("provider-docs").createSignedUrl(path, 300);
-  return data?.signedUrl ?? null;
+  if (path.startsWith("data:")) return { url: path };
+  if (!path || USE_MOCKS) return { error: "Document indisponible en mode démo." };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) return { error: "Session expirée, reconnectez-vous." };
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+    const res = await fetch(`${base}/functions/v1/admin-document`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "", "Content-Type": "application/json" },
+      body: JSON.stringify({ provider_id: providerId, doc_id: doc.id }),
+    }).catch(() => null);
+    if (!res) return { error: "Réseau indisponible." };
+    if (res.ok) return { url: URL.createObjectURL(await res.blob()) };
+    const err = ((await res.json().catch(() => ({}))) as { error?: string }).error;
+    if (err === "reauth_required" && attempt === 0 && (await askForCode())) continue;
+    if (res.status === 429) return { error: "Limite de 60 documents par heure atteinte." };
+    if (res.status === 403) return { error: "Votre rôle ne permet pas d'ouvrir les pièces d'identité." };
+    if (res.status === 415) return { error: "Format non pris en charge : demandez une photo JPEG ou PNG." };
+    if (res.status === 404) return { error: "Document introuvable." };
+    return { error: "Impossible d'ouvrir le document." };
+  }
+  return { error: "Code d'authentification requis." };
 }
 
 export async function getPricing(): Promise<PricingRule[]> {
@@ -284,9 +327,11 @@ export async function reviewMedia(id: string, approve: boolean, reason: string |
 }
 
 /** Show or hide profiles without an account. `data` is the number of profiles that changed. */
-export async function setVisibility(ids: string[], visible: boolean) {
+export async function setVisibility(ids: string[], visible: boolean): Promise<Result & { pending?: boolean; changed?: number }> {
   if (USE_MOCKS) return send("/api/mock/admin/providers/visibility", "POST", { ids, visible });
-  return rpcResult("admin_set_visibility", { p_ids: ids, p_visible: visible });
+  const r = await rpcResult("admin_set_visibility", { p_ids: ids, p_visible: visible });
+  const d = (r.data ?? {}) as { status?: string; changed?: number };
+  return { ...r, pending: d.status === "pending", changed: d.changed ?? 0 };
 }
 
 export async function blockUser(userId: string, blocked: boolean, reason: string) {
@@ -313,8 +358,8 @@ export async function setPricing(r: PricingRule) {
 
 export async function getAISettings(): Promise<AISettings | null> {
   if (USE_MOCKS) return get<AISettings>("/api/mock/admin/ai");
-  const { data } = await supabase.from("ai_settings").select("id, enabled, model, system_prompt").order("updated_at", { ascending: false }).limit(1).maybeSingle();
-  return (data as AISettings) ?? { enabled: true, model: "claude-sonnet-5-5", system_prompt: "" };
+  const data = await rpc<AISettings | null>("admin_ai_settings");
+  return data ?? { enabled: true, model: "claude-sonnet-5-5", system_prompt: "" };
 }
 
 export async function updateAISettings(patch: Partial<AISettings>): Promise<AISettings | null> {
@@ -322,8 +367,65 @@ export async function updateAISettings(patch: Partial<AISettings>): Promise<AISe
     const r = await send("/api/mock/admin/ai", "PUT", patch);
     return r.ok ? (r.data as AISettings) : null;
   }
-  const row = { enabled: patch.enabled, model: patch.model, system_prompt: patch.system_prompt, provider: "anthropic", updated_at: new Date().toISOString() };
-  const q = patch.id ? supabase.from("ai_settings").update(row).eq("id", patch.id).select().single() : supabase.from("ai_settings").insert(row).select().single();
-  const { data, error } = await q;
-  return error ? null : (data as AISettings);
+  const r = await rpcResult("admin_set_ai", { p_enabled: patch.enabled ?? true, p_model: patch.model ?? "", p_system_prompt: patch.system_prompt ?? "" });
+  return r.ok ? (r.data as AISettings) : null;
 }
+
+// ------------------------------------------------------------------ admins, approvals, finance (Phase 8)
+
+export type AdminAccount = {
+  user_id: string;
+  name: string | null;
+  email: string | null;
+  admin_role: "support" | "verifier" | "finance" | "super_admin" | null;
+  is_blocked: boolean;
+  authenticators: number;
+  last_sign_in_at: string | null;
+  is_me: boolean;
+};
+export type AdminInvite = { id: string; email: string; admin_role: string; created_at: string; expires_at: string };
+export const getAdmins = () => rpc<{ admins: AdminAccount[]; invites: AdminInvite[] }>("admin_list_admins");
+export const inviteAdmin = (email: string, role: string) => rpcResult("admin_invite", { p_email: email, p_role: role });
+export const revokeInvite = (id: string) => rpcResult("admin_revoke_invite", { p_id: id });
+/** role null = no longer an admin. */
+export const setAdminRole = (userId: string, role: string | null, reason: string) =>
+  rpcResult("admin_set_admin_role", { p_user: userId, p_role: role, p_reason: reason });
+export const resetAdminMfa = (userId: string, reason: string) => rpcResult("admin_reset_mfa_for", { p_user: userId, p_reason: reason });
+/** After signing in with an invited address: joins the console with the invited role (false = no invitation). */
+export async function acceptInvite(): Promise<boolean> {
+  const { data, error } = await supabase.rpc("admin_accept_invite");
+  return !error && data === true;
+}
+
+export type Approval = {
+  id: string;
+  kind: "finance_adjust" | "set_visibility";
+  payload: Record<string, unknown>;
+  reason: string | null;
+  status: "pending" | "approved" | "rejected" | "expired";
+  requested_by: string;
+  requested_by_name: string | null;
+  decided_by_name: string | null;
+  decided_at: string | null;
+  note: string | null;
+  created_at: string;
+  expires_at: string;
+  provider_name: string | null;
+  mine: boolean;
+};
+export const getApprovals = (status: string | null) => (USE_MOCKS ? Promise.resolve([] as Approval[]) : rpc<Approval[]>("admin_approvals", { p_status: status }));
+export const decideApproval = (id: string, approve: boolean, note: string | null) =>
+  rpcResult("admin_decide_approval", { p_id: id, p_approve: approve, p_note: note });
+
+export type Finance = {
+  settings: { commission_pct: number; debt_limit_xaf: number; approval_over_xaf: number; updated_at: string | null };
+  reconcile: { entries: number; total_xaf: number; unbalanced_tx: number };
+  last_check: { checked_at: string; ok: boolean; total_xaf: number; unbalanced_tx: number } | null;
+  balances: { provider_id: string; name: string; balance_xaf: number }[];
+};
+export const getFinance = () => (USE_MOCKS ? Promise.resolve(null) : rpc<Finance>("admin_finance"));
+/** status "pending" = above the threshold, waiting for a second admin. */
+export const financeAdjust = (providerId: string, amount: number, kind: "correction" | "payment", reason: string) =>
+  rpcResult("finance_adjust", { p_provider: providerId, p_amount: amount, p_kind: kind, p_reason: reason });
+export const setFinanceSettings = (pct: number, limit: number, approvalOver: number) =>
+  rpcResult("admin_set_finance", { p_commission_pct: pct, p_debt_limit_xaf: limit, p_approval_over_xaf: approvalOver });

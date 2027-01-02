@@ -1,12 +1,14 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useEffect, useState, useCallback } from "react";
 import AdminShell from "@/components/AdminShell";
 import { getAISettings, updateAISettings, type AISettings } from "@/lib/admin-api";
 
-export default function AISettingsPage() {
+function AISettingsPage() {
   const [settings, setSettings] = useState<AISettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     getAISettings().then(setSettings);
@@ -26,8 +28,10 @@ export default function AISettingsPage() {
       rate_limit: settings.rate_limit,
       id: settings.id,
     });
-    if (updated) setSettings(updated);
     setSaving(false);
+    setFailed(!updated);
+    if (!updated) return;
+    setSettings(updated);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
@@ -86,6 +90,7 @@ export default function AISettingsPage() {
         <button onClick={save} disabled={saving} className="bg-green text-white rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-50">
           {saving ? "Enregistrement…" : saved ? "Enregistré" : "Enregistrer"}
         </button>
+        {failed && <p className="text-sm text-red-600">Enregistrement refusé (super admin et modèle valide requis).</p>}
       </div>
 
       {settings.usage && (
@@ -110,3 +115,4 @@ function Stat({ label, value }: { label: string; value: number }) {
     </div>
   );
 }
+export default withRole(AISettingsPage);

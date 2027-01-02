@@ -1,4 +1,5 @@
 "use client";
+import { withRole } from "@/components/RoleGate";
 import { useEffect, useState } from "react";
 import AdminShell from "@/components/AdminShell";
 import { Card, PAYMENT_LABEL, PageTitle, Pill, StatusBadge, VEHICLE_LABEL, dt, fcfa } from "@/components/ui";
@@ -7,7 +8,7 @@ import { cancelTrip, getActivity, type Activity } from "@/lib/admin-api";
 
 type Tab = "bookings" | "rentals" | "parcels";
 
-export default function ActivityPage() {
+function ActivityPage() {
   const [tab, setTab] = useState<Tab>("bookings");
   const [data, setData] = useState<Activity | null>(null);
 
@@ -214,3 +215,5 @@ export default function ActivityPage() {
     </AdminShell>
   );
 }
+
+export default withRole(ActivityPage);

@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { KeyRound, Loader2, Lock, Mail, ShieldCheck, Smartphone } from "lucide-react";
 import { supabase, USE_MOCKS, checkAdminSession, adminSignOut } from "@/lib/supabase";
+import { acceptInvite } from "@/lib/admin-api";
 import { captchaEnabled, getCaptchaToken } from "@/lib/captcha";
 
 /** Turnstile token, or "failed" when the bot check did not pass. */
@@ -17,7 +18,7 @@ async function captchaToken(): Promise<string | undefined | "failed"> {
   }
 }
 
-type Step = "password" | "enroll" | "verify" | "recover";
+type Step = "password" | "enroll" | "verify" | "invite" | "invite_sent";
 const MAX_ATTEMPTS = 5;
 const LOCK_MS = 60_000;
 
@@ -45,61 +46,39 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [factorId, setFactorId] = useState<string | null>(null);
+  const [factors, setFactors] = useState<{ id: string; name: string }[]>([]);
   const [qr, setQr] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [attempts, setAttempts] = useState(0);
   const [lockedUntil, setLockedUntil] = useState(0);
-  const [recoveryEmail, setRecoveryEmail] = useState("");
-  const [emailCode, setEmailCode] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [password2, setPassword2] = useState("");
 
-  /** Lost authenticator: email a one-time code to the admin address. */
-  async function startRecovery() {
-    setError(null);
-    setNotice(null);
-    const { data } = await supabase.auth.getSession();
-    const addr = (data.session?.user.email ?? email).trim().toLowerCase();
-    if (!addr) return setError("Saisissez d'abord votre e-mail d'administrateur.");
+  /**
+   * Invitation: an existing super admin invited this address (admin_invite). The person creates
+   * a password here, confirms the address from the e-mail, then signs in as usual; the database
+   * gives the invited role only to that confirmed address (admin_accept_invite).
+   */
+  const submitInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password.length < 12) return setError("Mot de passe : 12 caractères au moins.");
+    if (password !== password2) return setError("Les deux mots de passe ne sont pas identiques.");
     setBusy(true);
+    setError(null);
     const cap = await captchaToken();
     if (cap === "failed") {
       setBusy(false);
       return setError("La vérification anti-robot a échoué. Rechargez la page.");
     }
-    const { error: err } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: false, captchaToken: cap } });
+    const { error: err } = await supabase.auth.signUp({ email: email.trim().toLowerCase(), password, options: { captchaToken: cap } });
     setBusy(false);
-    if (err) return setError(/rate|security purposes/i.test(err.message) ? "Patientez une minute avant de redemander un code." : "Impossible d'envoyer le code. Réessayez.");
-    setRecoveryEmail(addr);
-    setEmailCode("");
-    setNotice(`Code envoyé à ${addr}. Il est valable quelques minutes.`);
-    setStep("recover");
-  }
-
-  /** Email code → fresh session → database removes the old authenticator → new QR code. */
-  const submitRecovery = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!/^\d{6,10}$/.test(emailCode)) return setError("Saisissez le code reçu par e-mail.");
-    if (Date.now() < lockedUntil) return setError("Trop de tentatives. Réessayez dans une minute.");
-    setBusy(true);
-    setError(null);
-    const { error: err } = await supabase.auth.verifyOtp({ email: recoveryEmail, token: emailCode, type: "email" });
-    if (err) {
-      setBusy(false);
-      return fail("Code incorrect ou expiré.");
-    }
-    const { error: resetErr } = await supabase.rpc("admin_reset_own_mfa");
-    if (resetErr) {
-      setBusy(false);
-      await adminSignOut();
-      setStep("password");
-      return setError("Réinitialisation refusée : ce compte n'est pas administrateur.");
-    }
-    setNotice("Ancienne application d'authentification supprimée. Scannez le nouveau QR code.");
-    setCode("");
-    await prepareMfa();
-    setBusy(false);
+    // Same answer whether or not the address already exists or was invited (nothing to learn here).
+    if (err && !/registered|exists/i.test(err.message)) return setError("Impossible pour le moment. Réessayez plus tard.");
+    await adminSignOut();
+    setPassword("");
+    setPassword2("");
+    setStep("invite_sent");
   };
 
   // Resume: already past password but not 2FA?
@@ -124,9 +103,11 @@ export default function LoginPage() {
   async function prepareMfa() {
     const { data, error: err } = await supabase.auth.mfa.listFactors();
     if (err) return setError(err.message);
-    const verified = data.totp.find((f) => f.status === "verified");
-    if (verified) {
-      setFactorId(verified.id);
+    const verified = data.totp.filter((f) => f.status === "verified");
+    if (verified.length) {
+      // Main phone and backup authenticator: either one works.
+      setFactors(verified.map((f) => ({ id: f.id, name: f.friendly_name ?? "Authentificateur" })));
+      setFactorId(verified[0].id);
       setStep("verify");
       return;
     }
@@ -163,6 +144,15 @@ export default function LoginPage() {
     }
     const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password, options: { captchaToken: cap } });
     if (err) {
+      setBusy(false);
+      return fail("Identifiants invalides.");
+    }
+    // First sign-in of an invited person: the database gives the invited role (or does nothing).
+    await acceptInvite();
+    // Not an admin: stop before any authenticator set-up, with the same answer as a wrong password.
+    const { data: info } = await supabase.rpc("admin_me");
+    if (!(info as { role?: string } | null)?.role) {
+      await adminSignOut();
       setBusy(false);
       return fail("Identifiants invalides.");
     }
@@ -234,7 +224,6 @@ export default function LoginPage() {
                 </h1>
                 <p className="mt-1 text-sm text-charcoal/55">Scannez ce QR code avec Google Authenticator, Microsoft Authenticator ou Authy, puis saisissez le code affiché.</p>
               </div>
-              {notice && <p className="rounded-xl bg-green/10 px-3 py-2 text-sm text-green">{notice}</p>}
               {qr && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={qr} alt="QR code 2FA" className="mx-auto h-52 w-52 rounded-xl border border-grey bg-white p-2" />
@@ -268,14 +257,21 @@ export default function LoginPage() {
               <button type="submit" disabled={busy || code.length !== 6} className={button}>
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />} Vérifier
               </button>
-              <button
-                type="button"
-                onClick={startRecovery}
-                disabled={busy}
-                className="w-full rounded-xl border border-grey bg-white py-2.5 text-sm font-semibold text-green hover:border-green/40 disabled:opacity-50"
-              >
-                Application perdue ou nouveau téléphone ? Afficher un nouveau QR code
-              </button>
+              {factors.length > 1 && (
+                <label className="block text-xs text-charcoal/60">
+                  Application utilisée
+                  <select value={factorId ?? ""} onChange={(e) => setFactorId(e.target.value)} className="mt-1 h-10 w-full rounded-xl border border-grey bg-white px-3 text-sm">
+                    {factors.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <p className="rounded-xl bg-ivory px-3 py-2 text-xs text-charcoal/60">
+                Téléphone perdu ? Utilisez votre authentificateur de secours (Mon compte), ou demandez à un autre super admin de réinitialiser votre 2FA.
+              </p>
               <button
                 type="button"
                 onClick={async () => {
@@ -289,47 +285,46 @@ export default function LoginPage() {
             </form>
           )}
 
-          {step === "recover" && (
-            <form onSubmit={submitRecovery} className="space-y-4">
+          {step === "password" && (
+            <button type="button" onClick={() => { setError(null); setStep("invite"); }} className="w-full text-sm font-semibold text-green hover:underline">
+              J&apos;ai reçu une invitation d&apos;administrateur
+            </button>
+          )}
+
+          {step === "invite" && (
+            <form onSubmit={submitInvite} className="space-y-4">
               <div>
                 <h1 className="flex items-center gap-2 text-2xl font-extrabold">
-                  <Mail className="w-5 h-5 text-green" /> Nouveau QR code
+                  <Mail className="w-5 h-5 text-green" /> Invitation
                 </h1>
-                <p className="mt-1 text-sm text-charcoal/55">
-                  Pour prouver que c&apos;est bien vous, saisissez le code envoyé à <strong>{recoveryEmail}</strong> (e-mail « Votre lien de connexion GoBert »). L&apos;ancienne entrée de l&apos;application d&apos;authentification sera remplacée.
-                </p>
+                <p className="mt-1 text-sm text-charcoal/55">Saisissez l&apos;adresse invitée et choisissez un mot de passe (12 caractères au moins). Vous recevrez un e-mail de confirmation.</p>
               </div>
-              {notice && <p className="rounded-xl bg-green/10 px-3 py-2 text-sm text-green">{notice}</p>}
-              <input
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                value={emailCode}
-                onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, "").slice(0, 10))}
-                placeholder="Code reçu par e-mail"
-                className={`${input} text-center text-2xl tracking-[0.3em] font-bold`}
-                autoFocus
-              />
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail invité" autoComplete="username" required className={input} />
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" autoComplete="new-password" required className={input} />
+              <input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} placeholder="Confirmer le mot de passe" autoComplete="new-password" required className={input} />
               {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
-              <button type="submit" disabled={busy || emailCode.length < 6} className={button}>
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />} Valider et afficher le QR code
+              <button type="submit" disabled={busy} className={button}>
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />} Créer mon accès
               </button>
-              <div className="flex justify-between text-sm font-semibold">
-                <button type="button" onClick={startRecovery} disabled={busy} className="text-green hover:underline disabled:opacity-50">
-                  Renvoyer le code
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await adminSignOut();
-                    setNotice(null);
-                    setStep("password");
-                  }}
-                  className="text-charcoal/55 hover:text-charcoal"
-                >
-                  Annuler
-                </button>
-              </div>
+              <button type="button" onClick={() => setStep("password")} className="w-full text-sm font-semibold text-charcoal/55 hover:text-charcoal">
+                Annuler
+              </button>
             </form>
+          )}
+
+          {step === "invite_sent" && (
+            <div className="space-y-4">
+              <h1 className="flex items-center gap-2 text-2xl font-extrabold">
+                <Mail className="w-5 h-5 text-green" /> Vérifiez vos e-mails
+              </h1>
+              <p className="text-sm text-charcoal/60">
+                Si cette adresse a été invitée, un e-mail de confirmation vient de partir. Cliquez sur son lien (il ouvre le site GoBert), puis revenez ici
+                et connectez-vous : vous configurerez alors votre application d&apos;authentification.
+              </p>
+              <button type="button" onClick={() => setStep("password")} className={button}>
+                Aller à la connexion
+              </button>
+            </div>
           )}
         </div>
       </div>
