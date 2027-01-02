@@ -233,9 +233,10 @@ jobs:
 
   # Phase 6 item 3: script payloads in every free-text field, then a real admin session (password +
   # authenticator code) opens every admin page and a visitor the public pages (apps/web/e2e-xss).
+  # Phase 8: the same apps, one session per admin role, every page and button (admin-buttons.spec.ts).
   xss:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       BASE_URL: http://localhost:3000
       ADMIN_URL: http://localhost:3001/lab-admin-console
@@ -277,6 +278,12 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f supabase/lab/xss_payloads.sql
           node scripts/lab/admin-session.mjs "$RUNNER_TEMP/admin-session.json"
           echo "ADMIN_SESSION_FILE=$RUNNER_TEMP/admin-session.json" >> "$GITHUB_ENV"
+          # Phase 8: one real session per admin role for the button sweep (e2e-xss/admin-buttons.spec.ts)
+          mkdir -p "$RUNNER_TEMP/admins"
+          for role in support verifier finance super_admin; do
+            node scripts/lab/admin-session.mjs "$RUNNER_TEMP/admins/admin-$role.json" "$role" "lab-sweep-${role//_/-}@example.test"
+          done
+          echo "ADMIN_SESSIONS_DIR=$RUNNER_TEMP/admins" >> "$GITHUB_ENV"
           echo "XSS_PROVIDER_ID=$(psql "$DB_URL" -At -c "select id from providers where display_name like 'gobertxss%' limit 1")" >> "$GITHUB_ENV"
           echo "XSS_BUSINESS_ID=$(psql "$DB_URL" -At -c "select id from providers where kind = 'business' and bio like 'gobertxss%' and verification_status = 'approved' limit 1")" >> "$GITHUB_ENV"
       - name: Build and start both apps against the lab database
@@ -291,7 +298,9 @@ jobs:
         working-directory: apps/web
         run: |
           pnpm exec playwright install --with-deps chromium
-          pnpm exec playwright test -c playwright.xss.config.ts
+          pnpm exec playwright test -c playwright.xss.config.ts e2e-xss/xss.spec.ts
+          # After the script checks: the super admin's sweep blocks and changes accounts.
+          pnpm exec playwright test -c playwright.xss.config.ts e2e-xss/admin-buttons.spec.ts
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (pinned 2026-12-29)
         with:
