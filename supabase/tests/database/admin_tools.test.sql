@@ -44,7 +44,13 @@ select ok(admin_live() ?& array['online_riders', 'open_requests', 'unanswered_ra
 reset role;
 
 -- ---------------------------------------------------------------- prices
-select ok(exists (select 1 from pricing_versions), 'today''s prices became the first versions (or none existed)');
+select is((select count(*)::int from pricing_versions),
+          (select count(distinct vehicle_type::text)::int from pricing_rules where vehicle_type::text in ('moto', 'taxi', 'tricycle', 'truck')),
+          'today''s prices became the first versions, one per vehicle type');
+-- The price in force, as the console reads it (fare_rule itself is closed to signed-in users).
+create function pg_temp.cur(k text) returns numeric language sql as
+  'select (x -> ''current'' ->> k)::numeric from jsonb_array_elements(public.admin_pricing()) x where x ->> ''vehicle_type'' = ''moto''';
+grant execute on function pg_temp.cur(text) to authenticated;
 set local role authenticated;
 select pg_temp.act('01');
 select is(pg_temp.try($$ select admin_schedule_pricing('moto', 300, 100, 25, 500, 1, now() - interval '1 day') $$), '22023:start_date',
@@ -58,23 +64,23 @@ grant select, insert on v to authenticated;
 set local role authenticated;
 select pg_temp.act('01');
 insert into v values ('a', admin_schedule_pricing('moto', 310, 101, 26, 510, 1.2, null, 'lab A'));
-select is((fare_rule('moto') ->> 'base_fare')::int, 310, 'a change that starts now is used for fares at once');
+select is(pg_temp.cur('base_fare')::int, 310, 'a change that starts now is used for fares at once');
 insert into v values ('b', admin_schedule_pricing('moto', 320, 102, 27, 520, 1.3, now() + interval '2 days', 'lab B'));
-select is((fare_rule('moto') ->> 'base_fare')::int, 310, 'a scheduled change is not used before its start date');
+select is(pg_temp.cur('base_fare')::int, 310, 'a scheduled change is not used before its start date');
 select is(jsonb_array_length((select x -> 'versions' from jsonb_array_elements(admin_pricing()) x where x ->> 'vehicle_type' = 'moto')) >= 2,
           true, 'the history lists the versions');
 select is(admin_undo_pricing((select id from v where name = 'b'), 'lab cancel') ->> 'status', 'cancelled', 'a scheduled change can be cancelled');
 select is((select cancelled_at is not null from pricing_versions where id = (select id from v where name = 'b')), true,
           'the cancelled change stays in the history');
 insert into v values ('c', admin_schedule_pricing('moto', 330, 103, 28, 530, 1.4, null, 'lab C'));
-select is((fare_rule('moto') ->> 'base_fare')::int, 330, 'the newest change is in force');
+select is(pg_temp.cur('base_fare')::int, 330, 'the newest change is in force');
 select is(pg_temp.try(format('select admin_undo_pricing(%L, %L)', (select id from v where name = 'a'), 'lab')), '22023:not_current',
           'an older version cannot be undone (only the one in force or a scheduled one)');
 select is(pg_temp.try(format('select admin_undo_pricing(%L, %L)', (select id from v where name = 'c'), '')), '22023:',
           'undo needs a reason');
 select is(admin_undo_pricing((select id from v where name = 'c'), 'lab undo') ->> 'status', 'undone', 'the change in force can be undone');
-select is((fare_rule('moto') ->> 'base_fare')::int, 310, 'undo brings back the previous price');
-select is((fare_rule('moto') ->> 'night_multiplier')::numeric, 1.2, 'all of it, night rate included');
+select is(pg_temp.cur('base_fare')::int, 310, 'undo brings back the previous price');
+select is(pg_temp.cur('night_multiplier'), 1.2, 'all of it, night rate included');
 select is((select count(*)::int from pricing_versions where id in (select id from v)), 3, 'nothing was deleted');
 select pg_temp.act('01', 30);
 select is(pg_temp.try($$ select admin_schedule_pricing('moto', 300, 100, 25, 500, 1) $$), '42501:reauth_required',
