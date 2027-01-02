@@ -44,9 +44,15 @@ select ok(admin_live() ?& array['online_riders', 'open_requests', 'unanswered_ra
 reset role;
 
 -- ---------------------------------------------------------------- prices
-select is((select count(*)::int from pricing_versions),
-          (select count(distinct vehicle_type::text)::int from pricing_rules where vehicle_type::text in ('moto', 'taxi', 'tricycle', 'truck')),
-          'today''s prices became the first versions, one per vehicle type');
+-- The migration turned the rules present at that time into versions (in the lab the seed adds rules
+-- later). A type without any version keeps using the old table, then the defaults.
+insert into pricing_rules (vehicle_type, base_fare, per_km, per_min, min_fare, night_multiplier, updated_at)
+select 'truck', 1234, 300, 50, 2000, 1, now() + interval '1 minute'
+ where not exists (select 1 from pricing_versions where vehicle_type = 'truck');
+select is((fare_rule('truck') ->> 'base_fare')::int,
+          coalesce((select base_fare from pricing_versions where vehicle_type = 'truck' and cancelled_at is null and effective_from <= now()
+                     order by effective_from desc, created_at desc limit 1), 1234),
+          'a type without a version keeps the old price (no change for customers when the migration runs)');
 -- The price in force, as the console reads it (fare_rule itself is closed to signed-in users).
 create function pg_temp.cur(k text) returns numeric language sql as
   'select (x -> ''current'' ->> k)::numeric from jsonb_array_elements(public.admin_pricing()) x where x ->> ''vehicle_type'' = ''moto''';
@@ -70,8 +76,11 @@ select is(pg_temp.cur('base_fare')::int, 310, 'a scheduled change is not used be
 select is(jsonb_array_length((select x -> 'versions' from jsonb_array_elements(admin_pricing()) x where x ->> 'vehicle_type' = 'moto')) >= 2,
           true, 'the history lists the versions');
 select is(admin_undo_pricing((select id from v where name = 'b'), 'lab cancel') ->> 'status', 'cancelled', 'a scheduled change can be cancelled');
+reset role;
 select is((select cancelled_at is not null from pricing_versions where id = (select id from v where name = 'b')), true,
           'the cancelled change stays in the history');
+set local role authenticated;
+select pg_temp.act('01');
 insert into v values ('c', admin_schedule_pricing('moto', 330, 103, 28, 530, 1.4, null, 'lab C'));
 select is(pg_temp.cur('base_fare')::int, 330, 'the newest change is in force');
 select is(pg_temp.try(format('select admin_undo_pricing(%L, %L)', (select id from v where name = 'a'), 'lab')), '22023:not_current',
@@ -81,7 +90,9 @@ select is(pg_temp.try(format('select admin_undo_pricing(%L, %L)', (select id fro
 select is(admin_undo_pricing((select id from v where name = 'c'), 'lab undo') ->> 'status', 'undone', 'the change in force can be undone');
 select is(pg_temp.cur('base_fare')::int, 310, 'undo brings back the previous price');
 select is(pg_temp.cur('night_multiplier'), 1.2, 'all of it, night rate included');
+reset role;
 select is((select count(*)::int from pricing_versions where id in (select id from v)), 3, 'nothing was deleted');
+set local role authenticated;
 select pg_temp.act('01', 30);
 select is(pg_temp.try($$ select admin_schedule_pricing('moto', 300, 100, 25, 500, 1) $$), '42501:reauth_required',
           'a price change needs a fresh authenticator code');
