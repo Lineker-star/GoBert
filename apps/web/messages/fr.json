@@ -1129,7 +1129,8 @@
     "cityRequired": "Choisissez votre ville principale.",
     "pendingRequest": "Vous avez déjà des demandes en attente. Patientez ou annulez-en une.",
     "phoneRequired": "Saisissez un numéro que le rider peut appeler (9 chiffres).",
-    "tripInProgress": "Vous avez déjà une course en cours. Terminez-la avant d'en réserver une autre."
+    "tripInProgress": "Vous avez déjà une course en cours. Terminez-la avant d'en réserver une autre.",
+    "servicePaused": "Ce service est en pause pour le moment. Réessayez un peu plus tard."
   },
   "push": {
     "title": "Notifications sur ce téléphone",
@@ -1158,5 +1159,8 @@
       "minimum": "Complément tarif minimum",
       "total": "Total"
     }
+  },
+  "maintenance": {
+    "label": "Information"
   }
 }

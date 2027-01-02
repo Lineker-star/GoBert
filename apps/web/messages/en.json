@@ -1129,7 +1129,8 @@
     "cityRequired": "Choose your main town.",
     "pendingRequest": "You already have pending requests. Wait, or cancel one.",
     "phoneRequired": "Enter a phone number the rider can call (9 digits).",
-    "tripInProgress": "You already have a trip in progress. Finish it before booking another."
+    "tripInProgress": "You already have a trip in progress. Finish it before booking another.",
+    "servicePaused": "This service is paused for now. Please try again a little later."
   },
   "push": {
     "title": "Notifications on this phone",
@@ -1158,5 +1159,8 @@
       "minimum": "Minimum fare top-up",
       "total": "Total"
     }
+  },
+  "maintenance": {
+    "label": "Notice"
   }
 }
