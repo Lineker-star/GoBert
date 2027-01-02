@@ -63,12 +63,24 @@ export type User = {
   provider_name: string | null;
 };
 
-export type Doc = { id: string; type: string; name: string; size: number; data_url?: string; storage_path?: string };
+export type Doc = {
+  id: string;
+  type: string;
+  name: string;
+  size: number;
+  data_url?: string;
+  storage_path?: string;
+  doc_number?: string | null;
+  expires_on?: string | null;
+  expired?: boolean | null;
+  checked_at?: string | null;
+  purged?: boolean;
+};
 export type FleetVehicle = { id: string; type: string; brand: string; model: string; plate: string; price_per_day_xaf: number; price_per_hour_xaf?: number; deposit_xaf?: number; seats?: number | null; with_driver: boolean; available: boolean; photo?: string | null; photo_url?: string | null };
 export type AdminCity = { name: string; region: string; lat: number; lng: number; radius_km: number; tier: number; is_active: boolean; users: number; providers: number; pending: number };
 export type AdminReview = { id: string; kind: string; stars: number; comment: string | null; author: string; hidden: boolean; hidden_reason: string | null; at: string; provider_id: string; provider_name: string | null };
 export type AuditEntry = { id: string; provider_id: string | null; decision: string; reason: string | null; at: string };
-export type ProviderDetail = { provider: Provider; documents: Doc[]; owner: User | null; fleet: FleetVehicle[]; audit: AuditEntry[] };
+export type ProviderDetail = { provider: Provider; documents: Doc[]; owner: User | null; owner_language?: string | null; fleet: FleetVehicle[]; audit: AuditEntry[] };
 
 export type Overview = {
   overview: {
@@ -494,3 +506,17 @@ export const setAppFlag = (key: AppFlag["key"], enabled: boolean, payload: AppFl
 
 export type Retention = { rule: { rejected_days: number; account_deleted_days: number }; due: number; purged_30d: number; kept: number };
 export const getRetention = () => rpc<Retention>("admin_retention").catch(() => null);
+
+// ------------------------------------------------------------------ verification tools (migration 0027)
+
+export const checkDocument = (docId: string, number: string, expiresOn: string | null) =>
+  rpcResult("admin_check_document", { p_doc: docId, p_number: number.trim() || null, p_expires_on: expiresOn || null });
+
+export type Duplicate = { kind: "plate" | "phone" | "registration" | "document"; value: string; provider_id: string; name: string; status: string; city: string };
+export const getDuplicates = (providerId: string) => rpc<Duplicate[]>("admin_duplicates", { p_provider: providerId }).catch(() => null);
+
+export type ExpiringDoc = { document: string; doc_type: string; expires_on: string; expired: boolean; provider_id: string; name: string; status: string; phone: string | null; city: string };
+export const getExpiringDocuments = (days = 30) => rpc<ExpiringDoc[]>("admin_expiring_documents", { p_days: days }).catch(() => null);
+
+export type OutboxSms = { id: string; kind: string; status: "pending" | "sending" | "sent" | "failed" | "skipped"; body: string; phone: string; created_at: string; sent_at: string | null; error: string | null };
+export const getSmsOutbox = (providerId: string) => rpc<OutboxSms[]>("admin_sms_outbox", { p_provider: providerId }).catch(() => null);
