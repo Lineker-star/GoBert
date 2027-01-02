@@ -7,6 +7,7 @@ import AdminShell from "@/components/AdminShell";
 import { Card, PageTitle, StatusBadge, dt, fcfa } from "@/components/ui";
 import { getOverview, getQueue, getStats, type DayStat, type Overview, type Provider } from "@/lib/admin-api";
 import TrendChart from "@/components/TrendChart";
+import { useAdmin } from "@/lib/supabase";
 import ExportButton from "@/components/ExportButton";
 
 const DECISION_STATUS: Record<string, string> = { approve: "approved", reject: "rejected", request_changes: "changes_requested", suspend: "suspended" };
@@ -15,6 +16,9 @@ function OverviewPage() {
   const [data, setData] = useState<Overview | null>(null);
   const [queue, setQueue] = useState<Provider[]>([]);
   const [days, setDays] = useState(14);
+  // The verification queue is for support and verifiers (admin_queue); finance does not see it.
+  const role = useAdmin()?.role ?? null;
+  const seesQueue = role !== "finance";
   const [stats, setStats] = useState<DayStat[] | null | undefined>(undefined);
 
   useEffect(() => {
@@ -31,12 +35,12 @@ function OverviewPage() {
   useEffect(() => {
     const load = () => {
       getOverview().then(setData);
-      getQueue("pending").then(setQueue);
+      if (seesQueue) getQueue("pending").then(setQueue);
     };
     load();
     const id = setInterval(load, 15_000);
     return () => clearInterval(id);
-  }, []);
+  }, [seesQueue]);
 
   const o = data?.overview;
   const tiles = [
@@ -145,6 +149,7 @@ function OverviewPage() {
       )}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
+        {seesQueue && (
         <Card>
           <div className="flex items-center justify-between p-5 pb-3">
             <h2 className="font-bold">File de vérification</h2>
@@ -170,6 +175,7 @@ function OverviewPage() {
             </ul>
           )}
         </Card>
+        )}
 
         <Card>
           <h2 className="p-5 pb-3 font-bold">Dernières décisions</h2>

@@ -8,6 +8,8 @@ import { Card, Initials, PageTitle, Pill, ROLE_LABEL, StatusBadge, dt } from "@/
 import { CityFilter } from "@/components/CityFilter";
 import ExportButton from "@/components/ExportButton";
 import { blockUser, getUsers, type User } from "@/lib/admin-api";
+import { CAN } from "@/lib/roles";
+import { useAdmin } from "@/lib/supabase";
 
 const ROLES = [
   { key: "", label: "Tous" },
@@ -151,6 +153,8 @@ function BlockButton({ user, onDone }: { user: User; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const blocked = !!user.is_blocked;
+  // Blocking is support's job (admin_block_user); verifiers see the list without the button.
+  const allowed = CAN.block(useAdmin()?.role ?? null);
   const run = async () => {
     setBusy(true);
     const r = await blockUser(user.id, !blocked, reason || (blocked ? "Débloqué" : "Bloqué par un administrateur"));
@@ -159,6 +163,7 @@ function BlockButton({ user, onDone }: { user: User; onDone: () => void }) {
     setConfirming(false);
     onDone();
   };
+  if (!allowed) return null;
   if (!confirming) {
     return (
       <button
